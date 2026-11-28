@@ -4,14 +4,75 @@ import 'package:roommate_finder/app.dart';
 import 'package:roommate_finder/screens/auth/welcome_screen.dart';
 import 'package:roommate_finder/screens/home/main_shell.dart';
 import 'package:roommate_finder/screens/home/not_found_screen.dart';
+import 'package:roommate_finder/screens/auth/verify_email_screen.dart';
 import 'package:roommate_finder/services/app_services.dart';
+import 'package:roommate_finder/services/auth_service.dart';
+import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 
 void main() {
+  late MockAuthService auth;
+
   setUp(() {
+    auth = MockAuthService(delay: const Duration(milliseconds: 50));
+    AppServices.auth = auth;
     AppServices.matches = MockMatchService(delay: Duration.zero);
     AppServices.connections = MockConnectionService(delay: Duration.zero);
+  });
+
+  testWidgets('A wrong password shows the error banner', (tester) async {
+    auth.nextError = AuthException.fromCode('invalid-credential');
+    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'murad@sabanciuniv.edu',
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'wrongpass1');
+    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wrong email or password.'), findsOneWidget);
+    expect(find.byType(MainShell), findsNothing);
+  });
+
+  testWidgets('An unverified account goes to Verify email', (tester) async {
+    AppServices.auth = MockAuthService(
+      delay: Duration.zero,
+      verifiedOnLogIn: false,
+    );
+    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'murad@sabanciuniv.edu',
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'password123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VerifyEmailScreen), findsOneWidget);
+  });
+
+  testWidgets('A failed reset shows the error banner', (tester) async {
+    auth.nextError = AuthException.fromCode('network-request-failed');
+    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'murad@sabanciuniv.edu',
+    );
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send reset link'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No internet connection'), findsOneWidget);
+    expect(find.text('Check your inbox'), findsNothing);
   });
 
   /// Opens the Log in screen from Welcome.

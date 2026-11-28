@@ -1,28 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_services.dart';
+import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../widgets/form_error_banner.dart';
 
 /// Forgot password (screen 4b). Owner: Murad.
 ///
 /// Two states: an email field with a Send reset link button, then a
-/// confirmation message once the link is "sent". The email typed on the
-/// Log in screen arrives as the route argument and is filled in.
-///
-/// UI only in Step 2: Firebase's password reset replaces [_sendLink] in
-/// Step 3.
+/// confirmation message once Firebase has sent the reset email. The email
+/// typed on the Log in screen arrives as the route argument and is filled in.
 class ForgotPasswordScreen extends StatefulWidget {
-  /// How long the fake request takes, so the loading spinner is visible.
-  final Duration fakeDelay;
+  /// Defaults to [AppServices.auth].
+  final AuthService? auth;
 
-  const ForgotPasswordScreen({
-    super.key,
-    this.fakeDelay = const Duration(milliseconds: 600),
-  });
+  const ForgotPasswordScreen({super.key, this.auth});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -32,7 +29,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
 
+  late final AuthService _auth = widget.auth ?? AppServices.auth;
+
   bool _isLoading = false;
+  String? _error;
   AutovalidateMode _autovalidate = AutovalidateMode.disabled;
 
   /// The address the link was sent to; null until it is sent.
@@ -65,23 +65,40 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
-    await Future<void>.delayed(widget.fakeDelay);
-    if (!mounted) return;
+    final email = _emailController.text.trim();
     setState(() {
-      _isLoading = false;
-      _sentTo = _emailController.text.trim();
+      _isLoading = true;
+      _error = null;
     });
+    try {
+      await _auth.sendPasswordReset(email);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _sentTo = email;
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = e.message;
+      });
+    }
   }
 
   Future<void> _resend() async {
     setState(() => _isLoading = true);
-    await Future<void>.delayed(widget.fakeDelay);
+    String message = 'We sent you another reset link.';
+    try {
+      await _auth.sendPasswordReset(_sentTo!);
+    } on AuthException catch (e) {
+      message = e.message;
+    }
     if (!mounted) return;
     setState(() => _isLoading = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('We sent you another reset link.')),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -134,6 +151,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
           const Spacer(),
           const SizedBox(height: AppSpacing.xl),
+          if (_error != null) ...[
+            FormErrorBanner(message: _error!),
+            const SizedBox(height: AppSpacing.md),
+          ],
           PrimaryButton(
             label: 'Send reset link',
             isLoading: _isLoading,
