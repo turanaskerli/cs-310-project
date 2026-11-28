@@ -55,7 +55,7 @@ void main() {
 
   Future<void> saveProfile({String sex = 'Male'}) =>
       db.collection('users').doc(uid).set({
-        'name': 'Turan',
+        'fullName': 'Turan',
         'sex': sex,
         'program': 'Computer Science and Engineering',
         'year': 2,

@@ -39,7 +39,7 @@ beforeEach(async () => {
 describe('users (profiles)', () => {
   const profile = () => ({
     fullName: 'Alice A.',
-    gender: 'female',
+    sex: 'Female',
     program: 'Computer Science',
     year: 1,
     bio: 'Quiet and tidy.',
@@ -66,8 +66,9 @@ describe('users (profiles)', () => {
     await assertFails(setDoc(doc(bob, 'users/alice'), profile()));
   });
 
-  test('gender must be female or male', async () => {
-    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), gender: 'other' }));
+  test('sex must be Female or Male', async () => {
+    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), sex: 'Other' }));
+    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), gender: 'female' }));
   });
 
   test('unknown fields and the private student ID are rejected', async () => {

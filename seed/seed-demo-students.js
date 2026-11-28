@@ -93,7 +93,7 @@ function student(i, sex, name) {
   return {
     uid,
     user: {
-      name: summary.name,
+      fullName: summary.name,
       sex: sex === 'female' ? 'Female' : 'Male',
       program: summary.program,
       year: summary.year,

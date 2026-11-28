@@ -280,14 +280,13 @@ class FirebaseMatchService implements MatchService {
     );
   }
 
-  /// The profile uses `sex` in the app model and `gender` in the rules;
-  /// either works.
+  /// Profiles store `sex`; older documents may still have `gender`.
   static String? _sexOf(Map<String, dynamic> user) =>
       MatchProfile.normalizeSex(user['sex'] as String?) ??
       MatchProfile.normalizeSex(user['gender'] as String?);
 
   static OtherSummary _summaryOf(Map<String, dynamic> user) => OtherSummary(
-    name: (user['name'] ?? user['fullName']) as String? ?? '',
+    name: (user['fullName'] ?? user['name']) as String? ?? '',
     photoUrl: user['photoUrl'] as String?,
     program: user['program'] as String? ?? '',
     year: (user['year'] as num?)?.toInt() ?? 0,

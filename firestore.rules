@@ -77,10 +77,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isVerified();
       allow create, update: if isVerified() && isOwner(uid)
-        && hasOnly(['fullName', 'gender', 'program', 'year', 'bio',
+        && hasOnly(['fullName', 'sex', 'program', 'year', 'bio',
                     'photoUrl', 'intakeTerm', 'visible', 'questionnaireDone',
                     'consentVersion', 'consentAt', 'createdAt', 'updatedAt'])
-        && (!('gender' in incoming()) || incoming().gender in ['female', 'male'])
+        && (!('sex' in incoming()) || incoming().sex in ['Female', 'Male'])
         && optionalString('fullName', 80)
         && optionalString('bio', 300)
         && isServerTime('updatedAt');

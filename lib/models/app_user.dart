@@ -61,7 +61,8 @@ class AppUser {
   factory AppUser.fromMap(String uid, Map<String, dynamic> map) => AppUser(
     uid: uid,
     email: map['email'] as String? ?? '',
-    name: map['name'] as String? ?? '',
+    // Older documents used 'name'.
+    name: (map['fullName'] ?? map['name']) as String? ?? '',
     sex: map['sex'] as String? ?? '',
     program: map['program'] as String? ?? '',
     year: (map['year'] as num?)?.toInt() ?? 0,
@@ -74,7 +75,7 @@ class AppUser {
   /// [photoUrl] instead.
   Map<String, dynamic> toMap() => {
     'email': email,
-    'name': name,
+    'fullName': name,
     'sex': sex,
     'program': program,
     'year': year,
