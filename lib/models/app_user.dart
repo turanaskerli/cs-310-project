@@ -6,7 +6,7 @@ class AppUser {
   final String uid;
   final String email;
   final String name;
-  final String gender;
+  final String sex;
   final String program;
 
   /// 0 means the preparatory year.
@@ -24,7 +24,7 @@ class AppUser {
     required this.uid,
     required this.email,
     required this.name,
-    required this.gender,
+    required this.sex,
     required this.program,
     required this.year,
     this.bio = '',
@@ -33,7 +33,8 @@ class AppUser {
     this.localPhotoPath,
   });
 
-  static const List<String> genders = ['Female', 'Male', 'Prefer not to say'];
+  /// Options for the Sex field on the profile form.
+  static const List<String> sexes = ['Male', 'Female'];
 
   /// Year options for the profile form; 0 is shown as "Prep".
   static const List<int> years = [0, 1, 2, 3, 4, 5];
@@ -61,7 +62,7 @@ class AppUser {
     uid: uid,
     email: map['email'] as String? ?? '',
     name: map['name'] as String? ?? '',
-    gender: map['gender'] as String? ?? '',
+    sex: map['sex'] as String? ?? '',
     program: map['program'] as String? ?? '',
     year: (map['year'] as num?)?.toInt() ?? 0,
     bio: map['bio'] as String? ?? '',
@@ -74,7 +75,7 @@ class AppUser {
   Map<String, dynamic> toMap() => {
     'email': email,
     'name': name,
-    'gender': gender,
+    'sex': sex,
     'program': program,
     'year': year,
     'bio': bio,
@@ -85,7 +86,7 @@ class AppUser {
   AppUser copyWith({
     String? email,
     String? name,
-    String? gender,
+    String? sex,
     String? program,
     int? year,
     String? bio,
@@ -96,7 +97,7 @@ class AppUser {
     uid: uid,
     email: email ?? this.email,
     name: name ?? this.name,
-    gender: gender ?? this.gender,
+    sex: sex ?? this.sex,
     program: program ?? this.program,
     year: year ?? this.year,
     bio: bio ?? this.bio,
@@ -111,7 +112,7 @@ class AppUser {
       other.uid == uid &&
       other.email == email &&
       other.name == name &&
-      other.gender == gender &&
+      other.sex == sex &&
       other.program == program &&
       other.year == year &&
       other.bio == bio &&
@@ -124,7 +125,7 @@ class AppUser {
     uid,
     email,
     name,
-    gender,
+    sex,
     program,
     year,
     bio,

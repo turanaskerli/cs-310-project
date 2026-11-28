@@ -48,7 +48,7 @@ flowchart LR
 ### Core features
 
 - [ ] 🔐 **Verified sign-up:** only `@sabanciuniv.edu` emails, with email verification
-- [ ] 👤 **Student profile:** name, photo, program, year, gender and a short bio
+- [ ] 👤 **Student profile:** name, photo, program, year, sex and a short bio
 - [ ] 📝 **Compatibility questionnaire:** grouped sections plus dealbreakers
 - [ ] 🎯 **Matching:** ranked list with a % score and the main reasons for each match
 - [ ] 🤝 **Roommate requests:** send, accept or decline; contact details stay hidden until both accept
