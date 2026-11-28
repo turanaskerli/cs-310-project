@@ -59,6 +59,11 @@ abstract class AuthService {
   Future<void> logOut();
 
   Future<void> sendPasswordReset(String email);
+
+  /// Deletes the student's data and then the account itself. Firebase only
+  /// allows this shortly after logging in; otherwise it throws
+  /// `requires-recent-login` before anything is deleted.
+  Future<void> deleteAccount();
 }
 
 /// Checks sign-up input before it reaches Firebase, so only university
@@ -112,6 +117,10 @@ String friendlyAuthMessage(String code) {
       return 'Your session has expired. Please log in again.';
     case 'no-current-user':
       return 'You are not logged in. Please log in again.';
+    case 'unavailable':
+      return 'Can’t reach the server. Check your connection and try again.';
+    case 'permission-denied':
+      return 'You don’t have permission to do that.';
     case 'expired-action-code':
       return 'This link has expired. Ask for a new one.';
     case 'invalid-action-code':

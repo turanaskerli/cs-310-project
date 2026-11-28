@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../auth_service.dart';
@@ -8,9 +9,27 @@ import '../auth_service.dart';
 /// message, so screens only ever catch one exception type.
 class FirebaseAuthService implements AuthService {
   final FirebaseAuth _auth;
+  final FirebaseFirestore? _firestore;
 
-  FirebaseAuthService({FirebaseAuth? auth})
-    : _auth = auth ?? FirebaseAuth.instance;
+  FirebaseAuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _firestore = firestore;
+
+  // Only deleteAccount needs Firestore, so it is looked up lazily.
+  FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
+
+  /// Firebase refuses to delete an account whose last sign-in is older
+  /// than this.
+  static const recentLoginWindow = Duration(minutes: 5);
+
+  /// The student's own documents, each keyed by their uid.
+  static const ownCollections = [
+    'users',
+    'private',
+    'answers',
+    'blocks',
+    'pushTokens',
+  ];
 
   static AuthUser? _toAuthUser(User? user) => user == null
       ? null
@@ -88,6 +107,63 @@ class FirebaseAuthService implements AuthService {
   @override
   Future<void> sendPasswordReset(String email) =>
       _run(() => _auth.sendPasswordResetEmail(email: _normalize(email)));
+
+  /// Deletes the account on the free Spark plan, without a Cloud Function:
+  ///
+  /// 1. checks the login is recent, so step 5 cannot fail after the data is
+  ///    already gone;
+  /// 2. ends the student's open connections (the partner keeps a read-only
+  ///    chat);
+  /// 3. deletes their own recommendation list;
+  /// 4. deletes their profile, private details, answers, blocks and push
+  ///    tokens in one batch;
+  /// 5. deletes the login account.
+  ///
+  /// Reports they sent are kept for moderation. Removing them from other
+  /// students' recommendations needs admin rights, so the matching code
+  /// skips accounts whose `users` document no longer exists.
+  @override
+  Future<void> deleteAccount() => _run(() async {
+    final user = _signedInUser;
+    final lastSignIn = user.metadata.lastSignInTime;
+    if (lastSignIn == null ||
+        DateTime.now().difference(lastSignIn) > recentLoginWindow) {
+      throw AuthException.fromCode('requires-recent-login');
+    }
+    final uid = user.uid;
+
+    try {
+      final connections = await _db
+          .collection('connections')
+          .where('users', arrayContains: uid)
+          .get();
+      for (final doc in connections.docs) {
+        final status = doc.data()['status'];
+        if (const {'pending', 'accepted', 'confirmed'}.contains(status)) {
+          await doc.reference.update({'status': 'ended'});
+        }
+      }
+
+      final batch = _db.batch();
+      final candidates = await _db
+          .collection('recommendations')
+          .doc(uid)
+          .collection('candidates')
+          .get();
+      for (final doc in candidates.docs) {
+        batch.delete(doc.reference);
+      }
+      for (final collection in ownCollections) {
+        batch.delete(_db.collection(collection).doc(uid));
+      }
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      throw AuthException.fromCode(e.code);
+    }
+
+    await user.delete();
+    await _auth.signOut();
+  });
 
   static String _normalize(String email) => email.trim().toLowerCase();
 }
