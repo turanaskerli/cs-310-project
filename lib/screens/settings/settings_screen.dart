@@ -113,7 +113,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => const _DeleteAccountDialog(),
     );
-    if (confirmed == true && mounted) _leave();
+    if (confirmed != true || !mounted) return;
+    try {
+      await AppServices.auth.deleteAccount();
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (mounted) _leave();
   }
 
   /// Back to Welcome with nothing to go back to.
