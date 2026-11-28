@@ -27,6 +27,7 @@ class FirebaseAuthService implements AuthService {
     'users',
     'private',
     'answers',
+    'traits',
     'blocks',
     'pushTokens',
   ];
@@ -115,8 +116,8 @@ class FirebaseAuthService implements AuthService {
   /// 2. ends the student's open connections (the partner keeps a read-only
   ///    chat);
   /// 3. deletes their own recommendation list;
-  /// 4. deletes their profile, private details, answers, blocks and push
-  ///    tokens in one batch;
+  /// 4. deletes their profile, private details, answers, match profile
+  ///    (traits), blocks and push tokens in one batch;
   /// 5. deletes the login account.
   ///
   /// Reports they sent are kept for moderation. Removing them from other
