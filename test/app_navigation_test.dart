@@ -96,7 +96,7 @@ void main() {
       find.byKey(const ValueKey('profileName')),
       'New Student',
     );
-    await choose('profileGender', 'Female');
+    await choose('profileSex', 'Female');
     await choose('profileProgram', 'Economics');
     await choose('profileYear', 'Year 1');
     await tester.enterText(

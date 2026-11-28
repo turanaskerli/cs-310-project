@@ -19,7 +19,7 @@ class ConsentScreen extends StatelessWidget {
       icon: Icons.person_outline,
       title: 'What we collect',
       text:
-          'Your name, photo, program, year, gender, a short bio and your '
+          'Your name, photo, program, year, sex, a short bio and your '
           'questionnaire answers.',
     ),
     _PrivacyPoint(

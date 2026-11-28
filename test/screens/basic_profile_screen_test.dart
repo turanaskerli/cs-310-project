@@ -76,7 +76,7 @@ void main() {
     await tapButton(tester, 'Continue');
 
     expect(find.text('Name is required'), findsOneWidget);
-    expect(find.text('Please choose your gender'), findsOneWidget);
+    expect(find.text('Please choose your sex'), findsOneWidget);
     expect(find.text('Please choose your program'), findsOneWidget);
     expect(find.text('Please choose your year'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('profileStudentId')));
@@ -115,7 +115,7 @@ void main() {
       find.byKey(const ValueKey('profileName')),
       'Ayse Yilmaz',
     );
-    await choose(tester, 'profileGender', 'Female');
+    await choose(tester, 'profileSex', 'Female');
     await choose(tester, 'profileProgram', 'Computer Science and Engineering');
     await choose(tester, 'profileYear', 'Prep');
     await tester.enterText(
@@ -132,7 +132,7 @@ void main() {
     expect(find.text('Honesty intro page'), findsOneWidget);
     final saved = await tester.runAsync(users.getCurrentUser);
     expect(saved!.name, 'Ayse Yilmaz');
-    expect(saved.gender, 'Female');
+    expect(saved.sex, 'Female');
     expect(saved.year, 0);
     expect(saved.studentId, '34567');
     expect(saved.bio, 'Quiet and tidy.');

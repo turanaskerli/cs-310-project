@@ -12,7 +12,7 @@ class MockUserService implements UserService {
     uid: myUid,
     email: 'bassam.khoja@sabanciuniv.edu',
     name: 'Bassam Khoja',
-    gender: 'Male',
+    sex: 'Male',
     program: 'Computer Science and Engineering',
     year: 2,
     bio:

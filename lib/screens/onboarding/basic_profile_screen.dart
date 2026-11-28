@@ -16,7 +16,7 @@ import '../../widgets/state_views.dart';
 /// Basic profile. Owner: Bassam.
 ///
 /// Screen 6: photo (picked from the gallery, previewed locally), name,
-/// gender, program, year, a bio of at most 300 characters and the private
+/// sex, program, year, a bio of at most 300 characters and the private
 /// student ID, all with inline validation.
 ///
 /// The same screen is Edit profile: open it with
@@ -50,7 +50,7 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
 
   /// The profile this form started from, if the student already has one.
   AppUser? _existing;
-  String? _gender;
+  String? _sex;
   String? _program;
   int? _year;
   String? _localPhotoPath;
@@ -87,7 +87,7 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
         _nameCtrl.text = user.name;
         _bioCtrl.text = user.bio;
         _studentIdCtrl.text = user.studentId;
-        _gender = AppUser.genders.contains(user.gender) ? user.gender : null;
+        _sex = AppUser.sexes.contains(user.sex) ? user.sex : null;
         _program = AppUser.programs.contains(user.program)
             ? user.program
             : null;
@@ -134,7 +134,7 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
       uid: base?.uid ?? '',
       email: base?.email ?? '',
       name: _nameCtrl.text.trim(),
-      gender: _gender!,
+      sex: _sex!,
       program: _program!,
       year: _year!,
       bio: _bioCtrl.text.trim(),
@@ -220,12 +220,12 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
             ),
             const SizedBox(height: AppSpacing.lg),
             _LabeledDropdown<String>(
-              fieldKey: const ValueKey('profileGender'),
-              label: 'Gender',
-              value: _gender,
-              options: {for (final g in AppUser.genders) g: g},
-              onChanged: (v) => setState(() => _gender = v),
-              emptyError: 'Please choose your gender',
+              fieldKey: const ValueKey('profileSex'),
+              label: 'Sex',
+              value: _sex,
+              options: {for (final s in AppUser.sexes) s: s},
+              onChanged: (v) => setState(() => _sex = v),
+              emptyError: 'Please choose your sex',
             ),
             const SizedBox(height: AppSpacing.lg),
             _LabeledDropdown<String>(
