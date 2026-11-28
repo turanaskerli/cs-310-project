@@ -23,6 +23,7 @@ database-debug.log*
 functions/node_modules/
 functions/lib/
 scripts/node_modules/
+rules-tests/node_modules/
 scripts/dist/
 
 # Secrets: never commit service account keys
