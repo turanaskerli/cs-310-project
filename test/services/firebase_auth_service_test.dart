@@ -1,3 +1,4 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -157,6 +158,76 @@ void main() {
         () => FirebaseAuthService(auth: auth).sendPasswordReset(email),
         throwsAuth('network-request-failed'),
       );
+    });
+  });
+
+  group('deleteAccount', () {
+    MockUser recentStudent({Duration since = Duration.zero}) => MockUser(
+      uid: 'u1',
+      email: email,
+      metadata: UserMetadata(
+        0,
+        DateTime.now().subtract(since).millisecondsSinceEpoch,
+      ),
+    );
+
+    test('deletes own data, ends connections and signs out', () async {
+      final db = FakeFirebaseFirestore();
+      for (final c in FirebaseAuthService.ownCollections) {
+        await db.collection(c).doc('u1').set({'x': 1});
+      }
+      await db.collection('users').doc('other').set({'fullName': 'Ayşe'});
+      await db
+          .collection('recommendations')
+          .doc('u1')
+          .collection('candidates')
+          .doc('other')
+          .set({'score': 90});
+      await db.collection('connections').doc('other_u1').set({
+        'users': ['u1', 'other'],
+        'status': 'accepted',
+      });
+      final service = FirebaseAuthService(
+        auth: MockFirebaseAuth(signedIn: true, mockUser: recentStudent()),
+        firestore: db,
+      );
+
+      await service.deleteAccount();
+
+      for (final c in FirebaseAuthService.ownCollections) {
+        expect((await db.collection(c).doc('u1').get()).exists, isFalse);
+      }
+      expect((await db.collection('users').doc('other').get()).exists, isTrue);
+      final candidates = await db
+          .collection('recommendations')
+          .doc('u1')
+          .collection('candidates')
+          .get();
+      expect(candidates.docs, isEmpty);
+      final connection = await db
+          .collection('connections')
+          .doc('other_u1')
+          .get();
+      expect(connection.data()!['status'], 'ended');
+      expect(service.currentUser, isNull);
+    });
+
+    test('asks to log in again before deleting anything', () async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc('u1').set({'x': 1});
+      final service = FirebaseAuthService(
+        auth: MockFirebaseAuth(
+          signedIn: true,
+          mockUser: recentStudent(since: const Duration(minutes: 30)),
+        ),
+        firestore: db,
+      );
+
+      await expectLater(
+        service.deleteAccount(),
+        throwsAuth('requires-recent-login'),
+      );
+      expect((await db.collection('users').doc('u1').get()).exists, isTrue);
     });
   });
 

@@ -103,4 +103,12 @@ class MockAuthService implements AuthService {
 
   @override
   Future<void> sendPasswordReset(String email) => _step();
+
+  /// Like [logOut], this works even when nobody is signed in, so screens
+  /// that skip the log-in step in tests can still be tested.
+  @override
+  Future<void> deleteAccount() async {
+    await _step();
+    _set(null);
+  }
 }
