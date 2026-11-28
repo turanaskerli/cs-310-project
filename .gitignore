@@ -18,6 +18,8 @@
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*
+storage-debug.log*
+database-debug.log*
 functions/node_modules/
 functions/lib/
 scripts/node_modules/
