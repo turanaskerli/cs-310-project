@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_services.dart';
+import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -93,7 +95,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    if (confirmed == true && mounted) _leave();
+    if (confirmed != true || !mounted) return;
+    try {
+      await AppServices.auth.logOut();
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (mounted) _leave();
   }
 
   Future<void> _deleteAccount() async {

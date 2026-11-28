@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_services.dart';
+import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -7,22 +9,18 @@ import '../../utils/app_text_styles.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../widgets/form_error_banner.dart';
 
 /// Log in (screen 4). Owner: Murad.
 ///
 /// University email and password with inline validation, a Forgot password
-/// link, and a Log in button that opens the main tabs.
-///
-/// UI only in Step 2: the button checks the form and waits briefly to show
-/// the loading state. Firebase sign-in replaces [_signIn] in Step 3.
+/// link, and a Log in button that signs in with Firebase Auth. A verified
+/// student goes to the main tabs; an unverified one to Verify email.
 class LoginScreen extends StatefulWidget {
-  /// How long the fake sign-in takes, so the loading spinner is visible.
-  final Duration fakeDelay;
+  /// Defaults to [AppServices.auth].
+  final AuthService? auth;
 
-  const LoginScreen({
-    super.key,
-    this.fakeDelay = const Duration(milliseconds: 600),
-  });
+  const LoginScreen({super.key, this.auth});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -33,7 +31,12 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  late final AuthService _auth = widget.auth ?? AppServices.auth;
+
   bool _isLoading = false;
+
+  /// An error from Firebase, e.g. "Wrong email or password."
+  String? _error;
 
   // Errors appear only after the first Log in tap, then update while typing.
   AutovalidateMode _autovalidate = AutovalidateMode.disabled;
@@ -53,12 +56,29 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
-    await Future<void>.delayed(widget.fakeDelay);
-    if (!mounted) return;
-
-    // Clear the history so Back does not return to the log-in screen.
-    Navigator.pushNamedAndRemoveUntil(context, AppRoutes.home, (_) => false);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final user = await _auth.logIn(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      // Clear the history so Back does not return to the log-in screen.
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        user.emailVerified ? AppRoutes.home : AppRoutes.verifyEmail,
+        (_) => false,
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = e.message;
+      });
+    }
   }
 
   void _openForgotPassword() {
@@ -130,6 +150,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const Spacer(),
                         const SizedBox(height: AppSpacing.xl),
+                        if (_error != null) ...[
+                          FormErrorBanner(message: _error!),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
                         PrimaryButton(
                           label: 'Log in',
                           isLoading: _isLoading,

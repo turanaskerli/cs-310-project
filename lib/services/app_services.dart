@@ -1,9 +1,12 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'auth_service.dart';
 import 'chat_service.dart';
 import 'connection_service.dart';
+import 'firebase/firebase_auth_service.dart';
 import 'firebase/firebase_questionnaire_service.dart';
 import 'match_service.dart';
+import 'mock/mock_auth_service.dart';
 import 'mock/mock_chat_service.dart';
 import 'mock/mock_connection_service.dart';
 import 'mock/mock_match_service.dart';
@@ -21,6 +24,7 @@ import 'user_service.dart';
 class AppServices {
   AppServices._();
 
+  static AuthService auth = MockAuthService();
   static UserService users = MockUserService();
   static QuestionnaireService questionnaire = MockQuestionnaireService();
   static MatchService matches = MockMatchService();
@@ -36,6 +40,8 @@ class AppServices {
   /// Swaps in the services that have a Firebase version. `main` calls this
   /// once Firebase has started; tests never do, so they keep the mocks.
   static void useFirebase() {
+    auth = FirebaseAuthService();
+
     final mockQuestionnaire = questionnaire;
     final firebaseQuestionnaire = FirebaseQuestionnaireService();
 
