@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// Cloud Storage rules. Only profile photos are stored:
+//   photos/{uid}/avatar.jpg   (Package A uploads it, Package B owns the rules)
+// Everything else is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isVerified() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@sabanciuniv[.]edu$');
+    }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /photos/{uid}/{fileName} {
+      // Any verified student may see profile photos (they appear on cards).
+      allow read: if isVerified();
+
+      // Only the owner may upload: an image under 5 MB.
+      allow create, update: if isVerified() && isOwner(uid)
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size < 5 * 1024 * 1024;
+
+      // The owner may replace or remove their photo.
+      allow delete: if isOwner(uid);
+    }
+
+    // Default deny: any other path stays closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
