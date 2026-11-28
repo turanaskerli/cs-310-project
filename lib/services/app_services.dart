@@ -5,6 +5,7 @@ import 'chat_service.dart';
 import 'connection_service.dart';
 import 'firebase/firebase_auth_service.dart';
 import 'firebase/firebase_questionnaire_service.dart';
+import 'firebase/firebase_report_service.dart';
 import 'match_service.dart';
 import 'mock/mock_auth_service.dart';
 import 'mock/mock_chat_service.dart';
@@ -44,15 +45,18 @@ class AppServices {
 
     final mockQuestionnaire = questionnaire;
     final firebaseQuestionnaire = FirebaseQuestionnaireService();
+    final mockReports = reports;
+    final firebaseReports = FirebaseReportService();
 
-    // Answers are stored per Firebase user. Sign-in still uses the mock, so
-    // the questionnaire stays on the mock while nobody is signed in to
-    // Firebase and moves to Firestore as soon as someone is.
-    QuestionnaireService pick(User? user) =>
-        user == null ? mockQuestionnaire : firebaseQuestionnaire;
-    questionnaire = pick(FirebaseAuth.instance.currentUser);
-    FirebaseAuth.instance.authStateChanges().listen(
-      (user) => questionnaire = pick(user),
-    );
+    // Answers, reports and blocks belong to a Firebase user. Until every
+    // screen signs in for real, these stay on the mock while nobody is
+    // signed in to Firebase and move to Firestore as soon as someone is.
+    void pick(User? user) {
+      questionnaire = user == null ? mockQuestionnaire : firebaseQuestionnaire;
+      reports = user == null ? mockReports : firebaseReports;
+    }
+
+    pick(FirebaseAuth.instance.currentUser);
+    FirebaseAuth.instance.authStateChanges().listen(pick);
   }
 }
