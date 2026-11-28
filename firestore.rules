@@ -1,0 +1,208 @@
+rules_version = '2';
+
+// Firestore security rules for Roommate Finder.
+//
+// Package B (auth, security & account) owns this file: the shared helpers,
+// the reports and blocks rules, and merging the other packages' drafts.
+// Each block below names the package that drafts it. Field names follow the
+// frozen collection list (Database Work Split, Section 4).
+//
+// Rules are checked on the server, so they also protect against a modified
+// app: every write is limited to known fields with checked types.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Shared helpers (Package B)
+    // ------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // A real student: verified email on the university domain. The app checks
+    // this too, but only this check cannot be bypassed.
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@sabanciuniv[.]edu$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // The written document may contain only these keys.
+    function hasOnly(keys) {
+      return incoming().keys().hasOnly(keys);
+    }
+
+    // An update may change only these keys.
+    function changesOnly(keys) {
+      return incoming().diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // [key] is missing, or is a string of at most [max] characters.
+    function optionalString(key, max) {
+      return !(key in incoming())
+        || (incoming()[key] is string && incoming()[key].size() <= max);
+    }
+
+    // Timestamps must come from FieldValue.serverTimestamp().
+    function isServerTime(key) {
+      return incoming()[key] == request.time;
+    }
+
+    // The id of the connection between the signed-in user and [other]:
+    // the two uids sorted and joined with '_' (Package D's document id).
+    function connectionIdWith(other) {
+      return request.auth.uid < other
+        ? request.auth.uid + '_' + other
+        : other + '_' + request.auth.uid;
+    }
+
+    function isConfirmedRoommateOf(uid) {
+      let path = /databases/$(database)/documents/connections/$(connectionIdWith(uid));
+      return isVerified() && exists(path) && get(path).data.status == 'confirmed';
+    }
+
+    // ------------------------------------------------------------------
+    // Profiles (Package A drafts; baseline until the draft is merged)
+    // ------------------------------------------------------------------
+
+    match /users/{uid} {
+      allow read: if isVerified();
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['fullName', 'gender', 'program', 'year', 'bio',
+                    'photoUrl', 'intakeTerm', 'visible', 'questionnaireDone',
+                    'consentVersion', 'consentAt', 'createdAt', 'updatedAt'])
+        && (!('gender' in incoming()) || incoming().gender in ['female', 'male'])
+        && optionalString('fullName', 80)
+        && optionalString('bio', 300)
+        && isServerTime('updatedAt');
+      // Only the deleteAccount function (admin rights) deletes profiles.
+      allow delete: if false;
+    }
+
+    // Student ID and contact details: the owner, and the confirmed roommate.
+    match /private/{uid} {
+      allow read: if isOwner(uid) || isConfirmedRoommateOf(uid);
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['studentId', 'phone', 'instagram', 'updatedAt'])
+        && optionalString('studentId', 20)
+        && optionalString('phone', 30)
+        && optionalString('instagram', 60)
+        && isServerTime('updatedAt');
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Questionnaire and matching (Package C drafts; baseline until merged)
+    // ------------------------------------------------------------------
+
+    match /questions/{qid} {
+      allow read: if isVerified();
+      allow write: if false; // seeded with the Admin SDK
+    }
+
+    match /answers/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['answers', 'dealbreakers', 'isDraft', 'questionsVersion',
+                    'updatedAt'])
+        && incoming().answers is map
+        && (!('dealbreakers' in incoming()) || incoming().dealbreakers is list)
+        && incoming().isDraft is bool
+        && isServerTime('updatedAt');
+      allow delete: if false;
+    }
+
+    // Written only by the matching function.
+    match /traits/{uid} {
+      allow read, write: if false;
+    }
+
+    match /recommendations/{uid}/candidates/{otherUid} {
+      allow read: if isOwner(uid);
+      // The owner may only hide a candidate.
+      allow update: if isOwner(uid)
+        && changesOnly(['dismissed'])
+        && incoming().dismissed is bool;
+      allow create, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Connections, chat and push (Package D drafts the state machine)
+    // ------------------------------------------------------------------
+
+    // Placeholder: the two users can read; writes stay closed until
+    // Package D's state-machine draft (pending -> accepted, confirmedBy,
+    // message limits) is merged here.
+    match /connections/{connectionId} {
+      allow read: if isVerified() && request.auth.uid in resource.data.users;
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if isVerified()
+          && request.auth.uid in get(/databases/$(database)/documents/connections/$(connectionId)).data.users;
+        allow write: if false;
+      }
+    }
+
+    // Device tokens: the owner writes, only functions read.
+    match /pushTokens/{uid} {
+      allow read: if false;
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['tokens', 'updatedAt'])
+        && incoming().tokens is list
+        && incoming().tokens.size() <= 10
+        && isServerTime('updatedAt');
+      allow delete: if isOwner(uid);
+    }
+
+    // ------------------------------------------------------------------
+    // Reports and blocks (Package B)
+    // ------------------------------------------------------------------
+
+    // Create only: nobody can read, change or delete a report from the app.
+    match /reports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if isVerified()
+        && hasOnly(['reporterId', 'reportedId', 'reason', 'details',
+                    'blocked', 'status', 'createdAt'])
+        && incoming().reporterId == request.auth.uid
+        && incoming().reportedId is string
+        && incoming().reportedId != request.auth.uid
+        && incoming().reason in ['fakeProfile', 'harassment', 'inappropriate',
+                                 'spam', 'other']
+        && optionalString('details', 500)
+        && incoming().blocked is bool
+        && incoming().status == 'open'
+        && isServerTime('createdAt');
+    }
+
+    // The uids a student blocked. Private: only the owner reads it; the
+    // matching function reads it with admin rights.
+    match /blocks/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['uids', 'updatedAt'])
+        && incoming().uids is list
+        && incoming().uids.size() <= 500
+        && !(request.auth.uid in incoming().uids)
+        && isServerTime('updatedAt');
+      allow delete: if isOwner(uid);
+    }
+
+    // ------------------------------------------------------------------
+    // Default deny: a new collection stays closed until its rules are added.
+    // ------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
