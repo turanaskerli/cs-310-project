@@ -84,8 +84,9 @@ service cloud.firestore {
         && optionalString('fullName', 80)
         && optionalString('bio', 300)
         && isServerTime('updatedAt');
-      // Only the deleteAccount function (admin rights) deletes profiles.
-      allow delete: if false;
+      // The owner deletes their own profile when deleting the account
+      // (free Spark plan: no deleteAccount Cloud Function).
+      allow delete: if isOwner(uid);
     }
 
     // Student ID and contact details: the owner, and the confirmed roommate.
@@ -97,7 +98,7 @@ service cloud.firestore {
         && optionalString('phone', 30)
         && optionalString('instagram', 60)
         && isServerTime('updatedAt');
-      allow delete: if false;
+      allow delete: if isOwner(uid);
     }
 
     // ------------------------------------------------------------------
@@ -118,7 +119,7 @@ service cloud.firestore {
         && (!('dealbreakers' in incoming()) || incoming().dealbreakers is list)
         && incoming().isDraft is bool
         && isServerTime('updatedAt');
-      allow delete: if false;
+      allow delete: if isOwner(uid);
     }
 
     // Written only by the matching function.
@@ -132,7 +133,8 @@ service cloud.firestore {
       allow update: if isOwner(uid)
         && changesOnly(['dismissed'])
         && incoming().dismissed is bool;
-      allow create, delete: if false;
+      allow create: if false;
+      allow delete: if isOwner(uid); // deleting the account
     }
 
     // ------------------------------------------------------------------
