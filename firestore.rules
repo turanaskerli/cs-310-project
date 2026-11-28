@@ -139,12 +139,18 @@ service cloud.firestore {
     // Connections, chat and push (Package D drafts the state machine)
     // ------------------------------------------------------------------
 
-    // Placeholder: the two users can read; writes stay closed until
-    // Package D's state-machine draft (pending -> accepted, confirmedBy,
-    // message limits) is merged here.
+    // Placeholder: the two users can read, and either of them can end an
+    // open connection (blocking and deleting an account do this). The rest
+    // of the state machine (pending -> accepted, confirmedBy, message
+    // limits) comes with Package D's draft.
     match /connections/{connectionId} {
       allow read: if isVerified() && request.auth.uid in resource.data.users;
-      allow write: if false;
+      allow update: if isVerified()
+        && request.auth.uid in resource.data.users
+        && resource.data.status in ['pending', 'accepted', 'confirmed']
+        && incoming().status == 'ended'
+        && changesOnly(['status']);
+      allow create, delete: if false;
 
       match /messages/{messageId} {
         allow read: if isVerified()
