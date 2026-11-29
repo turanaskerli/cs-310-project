@@ -72,11 +72,11 @@ flowchart LR
 |---|---|
 | Mobile app | Flutter (Dart), Android |
 | State management | Provider |
+| Local settings | Shared Preferences (whether Welcome was already shown) |
 | Authentication | Firebase Authentication |
 | Database | Cloud Firestore |
 | File storage | Firebase Storage (profile photos) |
-| Server logic | Cloud Functions (matching, notifications) |
-| Notifications | Firebase Cloud Messaging |
+| Server logic | Security rules on the free Spark plan; Cloud Functions are planned for later |
 
 No external API is needed: the matching algorithm is our own code.
 
@@ -94,18 +94,22 @@ flowchart TB
     CF --> FCM[Cloud Messaging]
 ```
 
-Screens never talk to Firebase directly. They read state from **providers**, providers call **services**, and only services touch Firebase. Matching and other sensitive logic runs in **Cloud Functions** on the server.
+Screens never talk to Firebase directly. They read state from **providers**, providers call **services**, and only services touch Firebase. On the free Spark plan there are no Cloud Functions yet, so the **security rules** are what protect the data: every read and write is checked on the server.
 
-### Planned project structure
+### Project structure
 
 ```
 lib/
 ├── models/      # User, Question, Answer, Match, Connection, Message
 ├── services/    # All Firebase access (auth, users, questionnaire, matching, chat)
-├── providers/   # App state for each feature
+├── providers/   # App state (AuthProvider and the app MultiProvider)
 ├── screens/     # auth, onboarding, matches, requests, chat, profile, settings
 ├── widgets/     # Reusable UI components
-└── utils/       # Theme, constants, validators
+└── utils/       # Theme, routes, validators
+
+rules-tests/     # Security rules tests on the Local Emulator Suite
+firestore.rules  # Firestore security rules
+storage.rules    # Storage security rules
 ```
 
 ## 🔒 Privacy
@@ -121,11 +125,42 @@ lib/
 
 | Tool | Version |
 |---|---|
-| Flutter | **3.47.x** (stable channel; developed and tested with 3.47.9) |
+| Flutter | **3.47.x** stable (developed and tested with 3.47.7 and 3.47.9); check with `flutter --version` |
 | Dart | 3.8 or newer (bundled with Flutter) |
 | Android Studio | with the **Flutter** and **Dart** plugins, plus an Android emulator or an Android phone with USB debugging |
+| Android NDK | **28.2.13676358** (Android Studio → Settings → Android SDK → SDK Tools → *Show Package Details*) |
+| Node.js | 20 or newer, **only** for the security rules tests and the local emulators |
+| Java | 21 or newer, **only** for the emulators; Android Studio ships one in its `jbr` folder |
 
-Check your setup with `flutter --version` and `flutter doctor`. In Step 2 the app runs entirely on mock data, so no Firebase access is needed yet.
+Run `flutter doctor` to check your setup.
+
+### Firebase
+
+The app uses the team's Firebase project **`roommate-finder-group42-4ee95`** on the free **Spark** plan:
+
+| Service | Used for |
+|---|---|
+| Firebase Authentication (email and password) | Sign up, email verification, log in, password reset, account deletion |
+| Cloud Firestore | Profiles, questionnaire answers, recommendations, requests, chats, reports and blocks |
+| Cloud Storage | Profile photos (`photos/{uid}/avatar.jpg`, images under 5 MB) |
+
+Nothing needs to be set up to run the app: the Firebase settings are already in `lib/firebase_options.dart` (they are not secret). The project files are in the repository too:
+
+| File | What it is |
+|---|---|
+| `firebase.json`, `.firebaserc` | Project id and the Local Emulator Suite ports |
+| `firestore.rules`, `storage.rules` | Security rules: verified `@sabanciuniv.edu` students only, owner-only writes, field whitelists, default deny |
+| `firestore.indexes.json` | Composite indexes for the Matches, Requests and Chats queries |
+
+Because the project stays on the Spark plan, there are no Cloud Functions: work that would run there (matching, ending connections, deleting an account) runs in the app, and the security rules decide what each student may read and write.
+
+To change the live project's rules or indexes you need Editor access to the Firebase project:
+
+```bash
+npm install -g firebase-tools
+firebase login
+firebase deploy --only firestore:rules,firestore:indexes
+```
 
 ### Run the app
 
@@ -142,7 +177,9 @@ flutter devices
 flutter run
 ```
 
-In Android Studio: **File → Open** the `cs-310-project` folder (the one that contains `pubspec.yaml`), run **Pub get**, choose a device in the toolbar and press ▶ on `lib/main.dart`.
+In Android Studio: **File → Open** the `cs-310-project` folder (the one that contains `pubspec.yaml`), run **Pub get**, pick your emulator in the device list (not *Windows (desktop)*) and press ▶ on `lib/main.dart`.
+
+When the app opens it checks who is signed in: a signed-in student goes straight to the main tabs (the session survives closing the app), a student who has not verified their email goes to Verify email, and a signed-out student sees Welcome the first time and Log in after that (remembered on the phone with Shared Preferences).
 
 ### Run the tests
 
@@ -151,14 +188,33 @@ flutter analyze
 flutter test
 ```
 
-### Try the screens
+`flutter test` runs the widget and unit tests on mock services, so no Firebase access is needed.
 
-- **Sign up flow:** Welcome → Sign up (use an `@sabanciuniv.edu` email, a password of 8+ characters and tick the terms) → Verify email → Consent → Basic profile → Honesty intro → Questionnaire → Dealbreakers → Review and submit → main tabs.
-- **Log in flow:** Welcome → Log in → main tabs (Matches, Requests, Chats, Profile). Log in is UI only in Step 2.
+The security rules have their own tests, which run on the Firebase Local Emulator Suite and never touch the live project:
+
+```bash
+cd rules-tests
+npm install
+npm run test:emulator
+```
+
+If the emulators cannot find Java, point `JAVA_HOME` at Android Studio's bundled Java first, for example `C:\Program Files\Android\Android Studio\jbr` on Windows. See `rules-tests/README.md` for details.
+
+### Try the app
+
+- **Sign up:** Welcome → Sign up with an `@sabanciuniv.edu` email, a password of 8+ characters and the terms ticked → open the link in the verification email → **I've verified** → Consent → Basic profile → Honesty intro → Questionnaire → Dealbreakers → Review and submit → main tabs.
+- **Log in:** Welcome → Log in → main tabs (Matches, Requests, Chats, Profile). A wrong password shows "Wrong email or password."; **Forgot password?** sends a real reset email.
+- **Stay signed in:** close the app and open it again; you land on the main tabs.
+- **Log out / delete account:** Profile → Settings. After logging out, Back cannot return to the signed-in screens.
+
+The test account for graders is in the Step 3 PDF, not in this repository.
 
 ### Troubleshooting
 
 - **"Dart SDK is not configured" / "Dart support is not enabled":** set the Flutter SDK path in **Settings → Languages & Frameworks → Flutter**, and make sure you opened the folder that contains `pubspec.yaml`, not a parent folder.
+- **"No Windows desktop project configured":** the device list is on *Windows (desktop)*. Choose your Android emulator instead.
+- **Build fails with "NDK … not found":** install NDK **28.2.13676358** as described under Requirements, then press ▶ again.
+- **"Email sign-in is not turned on for this app yet":** enable **Email/Password** in the Firebase console under Authentication → Sign-in method.
 - **Android license errors:** run `flutter doctor --android-licenses` and accept them.
 
 ## 👥 Team
@@ -172,7 +228,7 @@ flutter test
 
 ## 📌 Project status
 
-🚧 **Step 2: User interface.** All screens are built with Flutter and run on mock services (fake data in Dart). In Step 3 each mock is swapped for its Firebase version in `lib/services/app_services.dart`.
+🚧 **Step 3: Data integration and core functionality** (due 18 December 2026). Firebase Authentication, the security rules, reports, blocks, account deletion, questionnaire answers and the sign-in check use Firebase; profiles, matches, requests and chat are being moved from mock data to Firestore, one service at a time, in `lib/services/app_services.dart`.
 
 ---
 
