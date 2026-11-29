@@ -14,7 +14,9 @@ class RoommateFinderApp extends StatelessWidget {
       title: 'Roommate Finder',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      initialRoute: AppRoutes.welcome,
+      // The sign-in check decides the first screen, so a signed-in student
+      // stays signed in after closing and reopening the app.
+      initialRoute: AppRoutes.start,
       routes: AppRoutes.routes,
       // A mistyped route name shows a friendly page instead of crashing.
       onUnknownRoute: (settings) => MaterialPageRoute(

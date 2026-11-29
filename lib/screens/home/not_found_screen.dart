@@ -19,7 +19,7 @@ class NotFoundScreen extends StatelessWidget {
         actionLabel: 'Go to start',
         onAction: () => Navigator.pushNamedAndRemoveUntil(
           context,
-          AppRoutes.welcome,
+          AppRoutes.start,
           (_) => false,
         ),
       ),

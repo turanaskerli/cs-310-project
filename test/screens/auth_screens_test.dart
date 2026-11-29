@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roommate_finder/app.dart';
 import 'package:roommate_finder/screens/auth/welcome_screen.dart';
 import 'package:roommate_finder/screens/home/main_shell.dart';
 import 'package:roommate_finder/screens/home/not_found_screen.dart';
@@ -10,6 +9,8 @@ import 'package:roommate_finder/services/auth_service.dart';
 import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
+
+import '../helpers/test_app.dart';
 
 void main() {
   late MockAuthService auth;
@@ -23,7 +24,7 @@ void main() {
 
   testWidgets('A wrong password shows the error banner', (tester) async {
     auth.nextError = AuthException.fromCode('invalid-credential');
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -43,7 +44,7 @@ void main() {
       delay: Duration.zero,
       verifiedOnLogIn: false,
     );
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -59,7 +60,7 @@ void main() {
 
   testWidgets('A failed reset shows the error banner', (tester) async {
     auth.nextError = AuthException.fromCode('network-request-failed');
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -77,7 +78,7 @@ void main() {
 
   /// Opens the Log in screen from Welcome.
   Future<void> openLogin(WidgetTester tester) async {
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();
   }
@@ -85,7 +86,7 @@ void main() {
   Finder field(int index) => find.byType(TextFormField).at(index);
 
   testWidgets('Welcome shows the local image and both buttons', (tester) async {
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     final image = tester.widget<Image>(find.byType(Image));
     expect(
       (image.image as AssetImage).assetName,
@@ -184,7 +185,7 @@ void main() {
   });
 
   testWidgets('An unknown route shows Page not found', (tester) async {
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     navigator.pushNamed('/does-not-exist');
     await tester.pumpAndSettle();

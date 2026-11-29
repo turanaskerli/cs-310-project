@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../../services/app_services.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_spacing.dart';
@@ -16,10 +17,7 @@ import '../../widgets/form_error_banner.dart';
 /// confirmation message once Firebase has sent the reset email. The email
 /// typed on the Log in screen arrives as the route argument and is filled in.
 class ForgotPasswordScreen extends StatefulWidget {
-  /// Defaults to [AppServices.auth].
-  final AuthService? auth;
-
-  const ForgotPasswordScreen({super.key, this.auth});
+  const ForgotPasswordScreen({super.key});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -29,7 +27,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
 
-  late final AuthService _auth = widget.auth ?? AppServices.auth;
+  /// The app-wide sign-in state from the MultiProvider.
+  AuthProvider get _auth => context.read<AuthProvider>();
 
   bool _isLoading = false;
   String? _error;

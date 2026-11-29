@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roommate_finder/app.dart';
 import 'package:roommate_finder/models/answer_set.dart';
 import 'package:roommate_finder/screens/matches/matches_screen.dart';
 import 'package:roommate_finder/services/app_services.dart';
+import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 import 'package:roommate_finder/services/mock/mock_questionnaire_service.dart';
 import 'package:roommate_finder/services/mock/mock_user_service.dart';
 
+import 'helpers/test_app.dart';
 import 'helpers/test_data.dart';
 
 void main() {
@@ -23,12 +24,14 @@ void main() {
     AppServices.matches = MockMatchService(delay: Duration.zero);
     AppServices.connections = MockConnectionService(delay: Duration.zero);
     AppServices.users = MockUserService(delay: Duration.zero);
+    // Every test starts signed out, on a phone that never saw Welcome.
+    AppServices.auth = MockAuthService(delay: Duration.zero);
   });
 
   testWidgets('Welcome -> Log in -> main tabs, and tabs switch', (
     tester,
   ) async {
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
     expect(find.text('Roommate Finder'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
@@ -51,7 +54,7 @@ void main() {
 
   testWidgets('Sign-up flow reaches the main tabs', (tester) async {
     AppServices.users = MockUserService(delay: Duration.zero, startEmpty: true);
-    await tester.pumpWidget(const RoommateFinderApp());
+    await tester.pumpWidget(await buildTestApp());
 
     Future<void> tapFilled(String label) async {
       final button = find.widgetWithText(FilledButton, label);

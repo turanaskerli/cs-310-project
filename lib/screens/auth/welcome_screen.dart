@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../services/settings_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -15,6 +17,13 @@ class WelcomeScreen extends StatelessWidget {
 
   /// Local image bundled with the app (declared under assets in pubspec).
   static const String illustrationAsset = 'assets/images/welcome.png';
+
+  /// Remembers on this phone that Welcome was shown (Shared Preferences),
+  /// so the next launch opens straight on Log in, then opens [route].
+  void _continueTo(BuildContext context, String route) {
+    context.read<SettingsService>().markOnboardingSeen();
+    Navigator.pushNamed(context, route);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,14 +74,12 @@ class WelcomeScreen extends StatelessWidget {
                     const SizedBox(height: AppSpacing.xl),
                     PrimaryButton(
                       label: 'Sign up',
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.signUp),
+                      onPressed: () => _continueTo(context, AppRoutes.signUp),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     SecondaryButton(
                       label: 'Log in',
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.login),
+                      onPressed: () => _continueTo(context, AppRoutes.login),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const Text(
