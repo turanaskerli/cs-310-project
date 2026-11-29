@@ -1,10 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/screens/auth/sign_up_screen.dart';
+import 'package:roommate_finder/services/app_services.dart';
+import 'package:roommate_finder/services/auth_service.dart';
+import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
+import '../helpers/test_app.dart';
+
 void main() {
+  late MockAuthService auth;
+
+  setUp(() {
+    auth = MockAuthService(delay: Duration.zero);
+    AppServices.auth = auth;
+  });
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     Size size = const Size(360, 640),
@@ -13,12 +25,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: const SignUpScreen(),
-        onGenerateRoute: (settings) => MaterialPageRoute(
-          builder: (_) => Scaffold(
-            body: Text('${settings.name} ${settings.arguments ?? ''}'),
+      withAuthProvider(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const SignUpScreen(),
+          onGenerateRoute: (settings) => MaterialPageRoute(
+            builder: (_) => Scaffold(
+              body: Text('${settings.name} ${settings.arguments ?? ''}'),
+            ),
           ),
         ),
       ),
@@ -154,5 +168,30 @@ void main() {
     await tapCreate(tester);
 
     expect(find.text('Email is required'), findsOneWidget);
+  });
+
+  testWidgets("valid form creates the Firebase account", (tester) async {
+    await pumpScreen(tester);
+    await fillForm(tester);
+    await tapCreate(tester);
+    await tester.tap(find.widgetWithText(FilledButton, "Confirm"));
+    await tester.pumpAndSettle();
+
+    expect(AppServices.auth.currentUser?.email, "bassam@sabanciuniv.edu");
+    expect(AppServices.auth.currentUser?.emailVerified, isFalse);
+  });
+
+  testWidgets("an email already in use shows the error and stays", (
+    tester,
+  ) async {
+    auth.nextError = AuthException.fromCode("email-already-in-use");
+    await pumpScreen(tester);
+    await fillForm(tester);
+    await tapCreate(tester);
+    await tester.tap(find.widgetWithText(FilledButton, "Confirm"));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining("already exists"), findsOneWidget);
+    expect(find.text("Create your account"), findsOneWidget);
   });
 }
