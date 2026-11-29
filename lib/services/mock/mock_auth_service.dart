@@ -18,9 +18,14 @@ class MockAuthService implements AuthService {
   AuthUser? _user;
   final _changes = StreamController<AuthUser?>.broadcast();
 
+  /// Whether "I've verified" finds the email verified (as if the student
+  /// opened the link). Set false to test the "not verified yet" message.
+  final bool linkOpened;
+
   MockAuthService({
     this.delay = const Duration(milliseconds: 300),
     this.verifiedOnLogIn = true,
+    this.linkOpened = true,
     AuthUser? signedInAs,
   }) : _user = signedInAs;
 
@@ -76,6 +81,7 @@ class MockAuthService implements AuthService {
     await _step();
     final user = _user;
     if (user == null) throw AuthException.fromCode('no-current-user');
+    if (!linkOpened) return false;
     _set(AuthUser(uid: user.uid, email: user.email, emailVerified: true));
     return true;
   }

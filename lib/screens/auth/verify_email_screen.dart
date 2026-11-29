@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../providers/auth_provider.dart';
+import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -11,28 +14,70 @@ import '../../widgets/app_button.dart';
 /// Screen 3: tells the user to open the link we emailed them. "I've verified"
 /// continues to Consent; "Resend email" shows that a new link was sent.
 ///
-/// Sign up passes the email address as the route argument. UI only in
-/// Step 2: no email is really sent yet.
-class VerifyEmailScreen extends StatelessWidget {
+/// Sign up passes the email address as the route argument; when the app
+/// opens here (signed in but not verified), the signed-in account's email is
+/// shown instead. "I've verified" asks Firebase whether the link was really
+/// opened before continuing.
+class VerifyEmailScreen extends StatefulWidget {
   const VerifyEmailScreen({super.key});
 
-  void _resend(BuildContext context, String? email) {
+  @override
+  State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+}
+
+class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
+  bool _checking = false;
+  bool _resending = false;
+
+  void _showMessage(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            email == null
-                ? 'We sent you a new link'
-                : 'We sent a new link to $email',
-          ),
-        ),
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _resend(String? email) async {
+    setState(() => _resending = true);
+    try {
+      await context.read<AuthProvider>().resendVerificationEmail();
+      _showMessage(
+        email == null
+            ? 'We sent you a new link'
+            : 'We sent a new link to $email',
       );
+    } on AuthException catch (e) {
+      _showMessage(e.message);
+    } finally {
+      if (mounted) setState(() => _resending = false);
+    }
+  }
+
+  Future<void> _checkVerified() async {
+    setState(() => _checking = true);
+    try {
+      final verified = await context
+          .read<AuthProvider>()
+          .reloadAndCheckVerified();
+      if (!mounted) return;
+      if (verified) {
+        Navigator.pushNamed(context, AppRoutes.consent);
+      } else {
+        _showMessage(
+          'Your email isn’t verified yet. Open the link we sent you, '
+          'then try again.',
+        );
+      }
+    } on AuthException catch (e) {
+      _showMessage(e.message);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final email = ModalRoute.of(context)?.settings.arguments as String?;
+    final email =
+        ModalRoute.of(context)?.settings.arguments as String? ??
+        context.read<AuthProvider>().user?.email;
 
     return Scaffold(
       appBar: AppBar(),
@@ -98,13 +143,13 @@ class VerifyEmailScreen extends StatelessWidget {
                 children: [
                   PrimaryButton(
                     label: "I've verified",
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.consent),
+                    isLoading: _checking,
+                    onPressed: _checkVerified,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   SecondaryButton(
                     label: 'Resend email',
-                    onPressed: () => _resend(context, email),
+                    onPressed: _resending ? null : () => _resend(email),
                   ),
                 ],
               ),

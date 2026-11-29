@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../providers/auth_provider.dart';
+import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -7,15 +10,16 @@ import '../../utils/app_text_styles.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../widgets/form_error_banner.dart';
 
 /// Sign up. Owner: Bassam.
 ///
 /// Screen 2 (the graded form): university email, password, confirm password
 /// and a terms checkbox. Every field shows its error inline under itself.
 /// When the whole form is valid, a confirmation dialog asks the user to
-/// check their email, then the app opens Verify email.
-///
-/// UI only in Step 2: no account is really created yet.
+/// check their email; then the Firebase account is created (sending the
+/// verification email) and the app opens Verify email. Firebase errors such
+/// as "email already in use" appear above the button.
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
 
@@ -30,6 +34,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _confirmCtrl = TextEditingController();
 
   bool _acceptedTerms = false;
+
+  /// True while Firebase creates the account.
+  bool _isLoading = false;
+
+  /// An error from Firebase, shown above the button.
+  String? _error;
 
   /// Errors are shown only after the first Create account tap, so the user
   /// is not greeted by red text before typing anything. After that, each
@@ -71,8 +81,28 @@ class _SignUpScreenState extends State<SignUpScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
+    if (confirmed != true || !mounted) return;
+
+    // Creates the Firebase account and sends the verification email.
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      await context.read<AuthProvider>().signUp(
+        email: email,
+        password: _passwordCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       Navigator.pushNamed(context, AppRoutes.verifyEmail, arguments: email);
+    } on AuthException catch (e) {
+      // e.g. "An account with this email already exists. Try logging in."
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = e.message;
+      });
     }
   }
 
@@ -134,7 +164,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   onChanged: (v) => setState(() => _acceptedTerms = v),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                PrimaryButton(label: 'Create account', onPressed: _submit),
+                if (_error != null) ...[
+                  FormErrorBanner(message: _error!),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                PrimaryButton(
+                  label: 'Create account',
+                  isLoading: _isLoading,
+                  onPressed: _submit,
+                ),
                 const SizedBox(height: AppSpacing.sm),
                 Wrap(
                   alignment: WrapAlignment.center,
