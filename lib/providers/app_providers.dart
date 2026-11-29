@@ -1,0 +1,37 @@
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+
+import '../services/app_services.dart';
+import '../services/settings_service.dart';
+import 'auth_provider.dart';
+
+/// The app's [MultiProvider]: every app-wide provider is created here, once,
+/// above [MaterialApp], so every screen can read them. Owner: Murad.
+///
+/// `main.dart` wraps the app in this, and widget tests do the same with mock
+/// services, so tests and the real app share one provider list.
+///
+/// To add your provider (Packages A, C and D), append one line to the list,
+/// for example:
+/// ```dart
+/// ChangeNotifierProvider(create: (_) => MatchesProvider(AppServices.matches)),
+/// ```
+class AppProviders extends StatelessWidget {
+  final SettingsService settings;
+  final Widget child;
+
+  const AppProviders({super.key, required this.settings, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        Provider<SettingsService>.value(value: settings),
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => AuthProvider(AppServices.auth),
+        ),
+      ],
+      child: child,
+    );
+  }
+}
