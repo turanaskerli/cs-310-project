@@ -4,3 +4,5 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # Node.js tooling: its downloaded packages contain unrelated Dart files.
+    - "**/node_modules/**"

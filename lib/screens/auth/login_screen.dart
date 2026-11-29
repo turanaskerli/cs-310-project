@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../../services/app_services.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
@@ -17,10 +18,7 @@ import '../../widgets/form_error_banner.dart';
 /// link, and a Log in button that signs in with Firebase Auth. A verified
 /// student goes to the main tabs; an unverified one to Verify email.
 class LoginScreen extends StatefulWidget {
-  /// Defaults to [AppServices.auth].
-  final AuthService? auth;
-
-  const LoginScreen({super.key, this.auth});
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -31,7 +29,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  late final AuthService _auth = widget.auth ?? AppServices.auth;
+  /// The app-wide sign-in state from the MultiProvider.
+  AuthProvider get _auth => context.read<AuthProvider>();
 
   bool _isLoading = false;
 

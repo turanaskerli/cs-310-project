@@ -7,6 +7,7 @@ import '../screens/auth/verify_email_screen.dart';
 import '../screens/auth/welcome_screen.dart';
 import '../screens/chat/chat_screen.dart';
 import '../screens/chat/roommate_confirmed_screen.dart';
+import '../screens/home/auth_gate.dart';
 import '../screens/home/main_shell.dart';
 import '../screens/matches/match_detail_screen.dart';
 import '../screens/matches/report_block_screen.dart';
@@ -28,8 +29,12 @@ import '../screens/settings/settings_screen.dart';
 class AppRoutes {
   AppRoutes._();
 
+  /// Where the app opens: the sign-in check picks Welcome, Log in, Verify
+  /// email or the main tabs (Murad).
+  static const String start = '/';
+
   // Auth (Murad, Bassam)
-  static const String welcome = '/';
+  static const String welcome = '/welcome';
   static const String login = '/login';
   static const String forgotPassword = '/forgot-password';
   static const String signUp = '/sign-up';
@@ -54,6 +59,7 @@ class AppRoutes {
   static const String settings = '/settings'; // Arda
 
   static Map<String, WidgetBuilder> get routes => {
+    start: (_) => const AuthGate(),
     welcome: (_) => const WelcomeScreen(),
     login: (_) => const LoginScreen(),
     forgotPassword: (_) => const ForgotPasswordScreen(),
