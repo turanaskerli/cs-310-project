@@ -179,6 +179,9 @@ class ConnectionsProvider extends ChangeNotifier {
     if (auth != null && auth.user == null) return;
     _listening = true;
 
+    // A Firestore listener stops after an error, so the list is dropped
+    // too: the screen then shows the error with Try again, instead of a
+    // list (and badges) that silently stop updating.
     final service = _active = _fixedService ?? AppServices.connections;
     _subscriptions.addAll([
       service.watchIncomingRequests().listen(
@@ -186,21 +189,30 @@ class ConnectionsProvider extends ChangeNotifier {
           _incoming = list;
           _incomingError = null;
         }),
-        onError: (Object e) => _update(() => _incomingError = e),
+        onError: (Object e) => _update(() {
+          _incoming = null;
+          _incomingError = e;
+        }),
       ),
       service.watchOutgoingRequests().listen(
         (list) => _update(() {
           _outgoing = list;
           _outgoingError = null;
         }),
-        onError: (Object e) => _update(() => _outgoingError = e),
+        onError: (Object e) => _update(() {
+          _outgoing = null;
+          _outgoingError = e;
+        }),
       ),
       service.watchChats().listen(
         (list) => _update(() {
           _chats = list;
           _chatsError = null;
         }),
-        onError: (Object e) => _update(() => _chatsError = e),
+        onError: (Object e) => _update(() {
+          _chats = null;
+          _chatsError = e;
+        }),
       ),
     ]);
   }

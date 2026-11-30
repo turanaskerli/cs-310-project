@@ -30,6 +30,18 @@ class _FlakyConnectionService extends MockConnectionService {
       : super.watchChats();
 }
 
+/// The Chats list loads, then its listener fails, as a Firestore listener
+/// does when access is lost.
+class _BreakingChatsService extends MockConnectionService {
+  _BreakingChatsService() : super(delay: Duration.zero);
+
+  @override
+  Stream<List<Connection>> watchChats() async* {
+    yield* super.watchChats().take(1);
+    throw StateError('permission-denied');
+  }
+}
+
 void main() {
   late MockConnectionService service;
 
@@ -168,6 +180,22 @@ void main() {
     expect(provider.chatsError, isNull);
     expect(provider.chats, hasLength(3));
   });
+
+  test(
+    'a list that fails after loading shows the error, not old data',
+    () async {
+      final breaking = _BreakingChatsService();
+      addTearDown(breaking.dispose);
+      final provider = create(using: breaking)..start();
+      await settle();
+
+      expect(provider.chats, isNull);
+      expect(provider.chatsError, isStateError);
+      expect(provider.unreadChatCount, 0);
+      // The other lists are unaffected.
+      expect(provider.incoming, hasLength(3));
+    },
+  );
 
   group('follows the signed-in student', () {
     late MockAuthService auth;
