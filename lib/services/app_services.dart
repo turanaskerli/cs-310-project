@@ -4,6 +4,8 @@ import 'auth_service.dart';
 import 'chat_service.dart';
 import 'connection_service.dart';
 import 'firebase/firebase_auth_service.dart';
+import 'firebase/firebase_chat_service.dart';
+import 'firebase/firebase_connection_service.dart';
 import 'firebase/firebase_match_service.dart';
 import 'firebase/firebase_questionnaire_service.dart';
 import 'firebase/firebase_report_service.dart';
@@ -43,6 +45,12 @@ class AppServices {
   /// once Firebase has started; tests never do, so they keep the mocks.
   static void useFirebase() {
     auth = FirebaseAuthService();
+
+    // Requests and chat need a signed-in student, and only signed-in
+    // screens use them (ConnectionsProvider waits for one), so they use
+    // Firestore without a mock fallback.
+    connections = FirebaseConnectionService();
+    chat = FirebaseChatService();
 
     final mockQuestionnaire = questionnaire;
     final firebaseQuestionnaire = FirebaseQuestionnaireService();
