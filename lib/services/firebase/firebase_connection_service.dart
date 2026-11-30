@@ -69,10 +69,12 @@ class FirebaseConnectionService implements ConnectionService {
     (c) => c.createdAt,
   );
 
+  /// The latest activity is the last message, or the moment the request was
+  /// accepted when nobody has written yet.
   @override
   Stream<List<Connection>> watchChats() => _watch(
     (uid) => _mine(uid).where('status', whereIn: chatStatuses),
-    (c) => c.lastMessageAt ?? c.respondedAt ?? c.createdAt,
+    (c) => c.lastMessage != null ? c.lastMessageAt : c.respondedAt,
   );
 
   @override
@@ -85,8 +87,10 @@ class FirebaseConnectionService implements ConnectionService {
   /// first.
   ///
   /// The lists are short, so they are sorted here instead of with
-  /// `orderBy`. That way a change of mine that is still on its way to the
-  /// server (its server timestamp is not known yet) sorts as the newest.
+  /// `orderBy`. A [time] that is null is a server timestamp still on its
+  /// way (a request I just sent or accepted, a message I just wrote), so it
+  /// sorts as the newest; the update that brings the real time sorts it
+  /// again.
   Stream<List<Connection>> _watch(
     Query<Map<String, dynamic>> Function(String uid) query,
     DateTime? Function(Connection c) time,
@@ -97,15 +101,11 @@ class FirebaseConnectionService implements ConnectionService {
     } on StateError catch (e, s) {
       return Stream.error(e, s);
     }
-    return query(uid).snapshots().map((snapshot) {
-      final entries = <(Connection, DateTime?)>[
-        for (final doc in snapshot.docs)
-          if (_parse(doc.id, doc.data()) case final c?)
-            (c, doc.metadata.hasPendingWrites ? null : time(c)),
-      ];
-      entries.sort((a, b) => _newestFirst(a.$2, b.$2));
-      return [for (final (c, _) in entries) c];
-    });
+    return query(uid).snapshots().map(
+      (snapshot) =>
+          [for (final doc in snapshot.docs) ?_parse(doc.id, doc.data())]
+            ..sort((a, b) => _newestFirst(time(a), time(b))),
+    );
   }
 
   /// Sends a request, or returns the open connection (pending, accepted or

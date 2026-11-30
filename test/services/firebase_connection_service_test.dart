@@ -62,8 +62,11 @@ void main() {
     'unreadCount': unreadCount ?? {from: 0, to: 0},
     'createdAt': Timestamp.fromDate(createdAt ?? DateTime(2026, 12, 1)),
     if (respondedAt != null) 'respondedAt': Timestamp.fromDate(respondedAt),
-    if (lastMessageAt != null)
+    if (lastMessageAt != null) ...{
+      'lastMessage': 'Hi',
+      'lastMessageSenderUid': from,
       'lastMessageAt': Timestamp.fromDate(lastMessageAt),
+    },
   });
 
   group('sendRequest', () {
@@ -356,6 +359,27 @@ void main() {
       expect(contact!.studentId, isEmpty);
       expect(contact.phone, isNull);
     });
+  });
+
+  test('reading an older chat does not move it to the top', () async {
+    await seed(
+      other,
+      me,
+      status: 'accepted',
+      lastMessageAt: DateTime(2026, 12, 1),
+      unreadCount: {me: 2, other: 0},
+    );
+    await seed(
+      me,
+      third,
+      status: 'accepted',
+      lastMessageAt: DateTime(2026, 12, 5),
+    );
+
+    await service.markRead('aaa_zzz');
+
+    final chats = await service.watchChats().first;
+    expect(chats.map((c) => c.id), ['aaa_mmm', 'aaa_zzz']);
   });
 
   test('markRead clears only my unread count', () async {
