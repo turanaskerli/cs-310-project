@@ -7,6 +7,15 @@ import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
+/// The partner shared a phone number but no student ID yet.
+class _NoStudentIdService extends MockConnectionService {
+  _NoStudentIdService() : super(delay: Duration.zero);
+
+  @override
+  Future<RoommateContact?> getPartnerContact(String connectionId) async =>
+      const RoommateContact(studentId: '', phone: '+90 532 555 01 02');
+}
+
 void main() {
   late MockConnectionService service;
 
@@ -98,6 +107,26 @@ void main() {
 
     expect(copied, '35102');
     expect(find.text('Student ID copied'), findsOneWidget);
+  });
+
+  testWidgets('says so when the partner has not added a student ID', (
+    tester,
+  ) async {
+    service = _NoStudentIdService();
+    await openScreen(tester, await confirmed(tester, 'conn_deniz'));
+
+    expect(find.text('Not added yet'), findsOneWidget);
+    expect(find.byTooltip('Copy Student ID'), findsNothing);
+    expect(find.text('+90 532 555 01 02'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('has not added a student ID yet'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.textContaining('has not added a student ID yet'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('hides the details until both confirm', (tester) async {
