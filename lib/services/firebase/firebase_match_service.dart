@@ -9,11 +9,9 @@ import '../../models/answer_set.dart';
 import '../../models/match_profile.dart';
 import '../../models/question.dart';
 import '../../models/recommendation.dart';
-import '../app_services.dart';
 import '../match_service.dart';
 import '../matching/matching_engine.dart';
 import '../question_bank.dart';
-import '../user_service.dart';
 
 /// The signed-in student's suggested roommates, worked out on the phone from
 /// Firestore. Owner: Turan.
@@ -21,8 +19,9 @@ import '../user_service.dart';
 /// The free Spark plan has no Cloud Functions, so matching runs here:
 ///
 /// 1. Reads the student's own submitted answers (`answers/{uid}`) and
-///    profile (`users/{uid}`), turns them into per-criterion scores and publishes them at
-///    `traits/{uid}`. Raw answers stay private.
+///    profile (`users/{uid}`), turns them into per-criterion scores and
+///    publishes them at `traits/{uid}`. Raw answers stay private. Nothing is
+///    published until the profile in Firestore has a sex.
 /// 2. Listens to the `traits` of every student of the same sex.
 /// 3. Scores each pair with [MatchingEngine] and emits those within the
 ///    margin, best first. Hidden students
@@ -43,31 +42,54 @@ class FirebaseMatchService implements MatchService {
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
   final AssetBundle _bundle;
-  final UserService? _userService;
   final MatchingEngine engine;
 
   List<Question>? _questions;
+
+  /// The student the two caches below belong to. One service instance is
+  /// shared by every account that signs in on this phone, so the caches are
+  /// only used for this uid and are cleared when the signed-in user changes.
+  String? _cacheUid;
+
+  /// What was last written to `traits/{_cacheUid}`, to skip identical writes.
   Map<String, dynamic>? _published;
 
-  /// The list emitted last, so Match detail can show a comparison without
-  /// scoring again.
+  /// The list emitted last for [_cacheUid], so Match detail can show a
+  /// comparison without scoring again.
   List<Recommendation> _latest = const [];
 
-  /// [users] gives the student's sex, name and photo; defaults to
-  /// [AppServices.users] at the time of use, so it follows when the profile
-  /// service switches to Firebase.
+  late final StreamSubscription<User?> _authChanges;
+
   FirebaseMatchService({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     AssetBundle? bundle,
-    UserService? users,
     this.engine = const MatchingEngine(),
   }) : _db = firestore ?? FirebaseFirestore.instance,
        _auth = auth ?? FirebaseAuth.instance,
-       _bundle = bundle ?? rootBundle,
-       _userService = users;
+       _bundle = bundle ?? rootBundle {
+    // Sign-out, account deletion and switching accounts all pass through
+    // here. Clearing on sign-out also makes a student who signs in again
+    // (e.g. a recreated account) get their traits written again.
+    _authChanges = _auth.authStateChanges().listen((user) {
+      if (user?.uid != _cacheUid) _clearCache(user?.uid);
+    });
+  }
 
-  UserService get _users => _userService ?? AppServices.users;
+  /// Stops following sign-ins. Call when the service is no longer used.
+  Future<void> dispose() => _authChanges.cancel();
+
+  void _clearCache(String? uid) {
+    _cacheUid = uid;
+    _published = null;
+    _latest = const [];
+  }
+
+  /// Makes the caches belong to [uid], clearing them if they were another
+  /// student's.
+  void _useCacheFor(String uid) {
+    if (_cacheUid != uid) _clearCache(uid);
+  }
 
   String get _uid {
     final user = _auth.currentUser;
@@ -104,18 +126,23 @@ class FirebaseMatchService implements MatchService {
       if (controller.isClosed) return;
       if (!meReady || !dismissedReady || !blockedReady) return;
       final profile = me;
-      if (profile == null) {
-        _latest = const [];
-      } else {
+      var list = const <Recommendation>[];
+      if (profile != null) {
         if (!othersReady) return;
-        _latest = engine.recommend(
+        list = engine.recommend(
           profile,
           others.values,
           dismissed: dismissed,
           blocked: blocked,
         );
       }
-      controller.add(_latest);
+      // A stream still open for a student who signed out must not fill the
+      // next student's cache.
+      if (_auth.currentUser?.uid == uid) {
+        _useCacheFor(uid);
+        _latest = list;
+      }
+      controller.add(list);
     }
 
     void fail(Object error, [StackTrace? stack]) {
@@ -232,10 +259,11 @@ class FirebaseMatchService implements MatchService {
 
   @override
   Future<List<TraitComparison>> getComparison(String otherUid) async {
+    final uid = _uid;
+    _useCacheFor(uid);
     final cached = _latest.firstWhereOrNull((r) => r.otherUid == otherUid);
     if (cached != null) return cached.comparison;
 
-    final uid = _uid;
     final answers = await _db.collection(answersCollection).doc(uid).get();
     final user = await _db.collection(usersCollection).doc(uid).get();
     final me = await _myProfile(uid, answers.data(), user.data());
@@ -253,10 +281,9 @@ class FirebaseMatchService implements MatchService {
   ).doc(otherUid).set({'dismissed': true}, SetOptions(merge: true));
 
   /// The student's own match profile, or null while they cannot be matched:
-  /// no submitted questionnaire yet, or no sex on the profile.
-  ///
-  /// The profile comes from `users/{uid}` ([userData]). Until profiles are
-  /// saved to Firestore, it falls back to the profile service.
+  /// no submitted questionnaire yet, or no `users/{uid}` profile with a sex.
+  /// Only the Firestore profile counts, so placeholder profile data is never
+  /// published to other students.
   Future<MatchProfile?> _myProfile(
     String uid,
     Map<String, dynamic>? answersData,
@@ -266,17 +293,16 @@ class FirebaseMatchService implements MatchService {
     final answers = AnswerSet.fromMap(answersData);
     if (answers.isDraft) return null;
 
-    final profile = userData != null && _sexOf(userData) != null
-        ? (sex: _sexOf(userData)!, summary: _summaryOf(userData))
-        : await _profileFromService();
-    if (profile == null) return null;
+    if (userData == null) return null;
+    final sex = _sexOf(userData);
+    if (sex == null) return null;
 
     return MatchProfile.fromAnswers(
       uid: uid,
-      sex: profile.sex,
+      sex: sex,
       answers: answers,
       questions: await _loadQuestions(),
-      summary: profile.summary,
+      summary: _summaryOf(userData),
     );
   }
 
@@ -292,30 +318,17 @@ class FirebaseMatchService implements MatchService {
     year: (user['year'] as num?)?.toInt() ?? 0,
   );
 
-  Future<({String sex, OtherSummary summary})?> _profileFromService() async {
-    final user = await _users.getCurrentUser();
-    final sex = MatchProfile.normalizeSex(user?.sex);
-    if (user == null || sex == null) return null;
-    return (
-      sex: sex,
-      summary: OtherSummary(
-        name: user.name,
-        photoUrl: user.photoUrl,
-        program: user.program,
-        year: user.year,
-      ),
-    );
-  }
-
   /// Writes `traits/{uid}` when it changed since the last write.
   Future<void> _publish(MatchProfile me) async {
+    _useCacheFor(me.uid);
     final data = me.toMap();
     if (const DeepCollectionEquality().equals(data, _published)) return;
     await _db.collection(traitsCollection).doc(me.uid).set({
       ...data,
       'updatedAt': FieldValue.serverTimestamp(),
     });
-    _published = data;
+    // Only remember the write if the same student is still signed in.
+    if (_cacheUid == me.uid) _published = data;
   }
 
   Future<List<Question>> _loadQuestions() async => _questions ??= [

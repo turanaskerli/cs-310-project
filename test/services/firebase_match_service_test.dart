@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roommate_finder/models/app_user.dart';
 import 'package:roommate_finder/models/match_profile.dart';
 import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/services/firebase/firebase_match_service.dart';
-import 'package:roommate_finder/services/mock/mock_user_service.dart';
 
 import '../helpers/test_data.dart';
 
@@ -53,8 +51,8 @@ void main() {
         'isDraft': isDraft,
       });
 
-  Future<void> saveProfile({String sex = 'Male'}) =>
-      db.collection('users').doc(uid).set({
+  Future<void> saveProfile({String sex = 'Male', String id = uid}) =>
+      db.collection('users').doc(id).set({
         'fullName': 'Turan',
         'sex': sex,
         'program': 'Computer Science and Engineering',
@@ -66,7 +64,6 @@ void main() {
         firestore: db,
         auth: auth,
         bundle: FileAssetBundle(),
-        users: MockUserService(delay: Duration.zero, startEmpty: true),
       );
 
   /// The first list the service emits.
@@ -79,6 +76,7 @@ void main() {
       MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid)),
     );
   });
+  tearDown(() => service.dispose());
 
   test('no matches before the questionnaire is submitted', () async {
     await saveProfile();
@@ -151,30 +149,21 @@ void main() {
     expect(list.map((r) => r.otherUid), ['ayse']);
   });
 
-  test('falls back to the profile service without users/{uid}', () async {
-    service = FirebaseMatchService(
-      firestore: db,
-      auth: MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid)),
-      bundle: FileAssetBundle(),
-      users: MockUserService(
-        delay: Duration.zero,
-        initialUser: const AppUser(
-          uid: uid,
-          email: 'a@sabanciuniv.edu',
-          name: 'From service',
-          sex: 'Male',
-          program: 'Economics',
-          year: 1,
-          studentId: '1',
-        ),
-      ),
-    );
+  test('no profile in Firestore: no matches and no traits written', () async {
     await submitAnswers();
     await addStudent('ali', traitsDoc('ali'));
 
-    expect((await firstList()).map((r) => r.otherUid), ['ali']);
-    final doc = (await db.collection('traits').doc(uid).get()).data()!;
-    expect(doc['summary']['name'], 'From service');
+    expect(await firstList(), isEmpty);
+    expect((await db.collection('traits').doc(uid).get()).exists, isFalse);
+  });
+
+  test('a profile without a sex: no matches and no traits written', () async {
+    await db.collection('users').doc(uid).set({'fullName': 'Turan'});
+    await submitAnswers();
+    await addStudent('ali', traitsDoc('ali'));
+
+    expect(await firstList(), isEmpty);
+    expect((await db.collection('traits').doc(uid).get()).exists, isFalse);
   });
 
   test('a new student appears without a refresh', () async {
@@ -239,6 +228,67 @@ void main() {
     await firstList();
     expect(await service.getComparison('ali'), fresh);
     expect(await service.getComparison('nobody'), isEmpty);
+  });
+
+  group('when the signed-in student changes', () {
+    late MockFirebaseAuth auth;
+
+    setUp(() {
+      auth = MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid));
+      service = serviceFor(auth);
+    });
+    Future<void> signInAs(String id) async {
+      await auth.signOut();
+      auth.mockUser = MockUser(uid: id);
+      await auth.signInWithCustomToken('token');
+      await pumpEventQueue();
+    }
+
+    test('the next student does not get the previous matches', () async {
+      await saveProfile();
+      await submitAnswers();
+      await addStudent('ali', traitsDoc('ali'));
+      await firstList();
+      expect(await service.getComparison('ali'), hasLength(8));
+
+      // A new student with no questionnaire yet.
+      await signInAs('newcomer');
+
+      expect(await service.getComparison('ali'), isEmpty);
+      expect(await service.watchRecommendations().first, isEmpty);
+    });
+
+    test('a recreated account gets its traits written again', () async {
+      await saveProfile();
+      await submitAnswers();
+      await firstList();
+      expect((await db.collection('traits').doc(uid).get()).exists, isTrue);
+
+      // Account deletion removes traits/{uid}; the same uid signs in again
+      // with the same answers and profile.
+      await db.collection('traits').doc(uid).delete();
+      await signInAs(uid);
+      await firstList();
+
+      expect((await db.collection('traits').doc(uid).get()).exists, isTrue);
+    });
+
+    test('a stream left open by the previous student does not fill the '
+        'next one\'s cache', () async {
+      await saveProfile();
+      await submitAnswers();
+      await addStudent('ali', traitsDoc('ali'));
+      final lists = <List<Recommendation>>[];
+      final sub = service.watchRecommendations().listen(lists.add);
+      await pumpEventQueue();
+
+      await signInAs('newcomer');
+      await addStudent('veli', traitsDoc('veli'));
+      await pumpEventQueue();
+      await sub.cancel();
+
+      expect(await service.getComparison('ali'), isEmpty);
+    });
   });
 
   test('signed out: the stream reports an error', () async {
