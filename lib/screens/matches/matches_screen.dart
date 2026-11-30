@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/recommendation.dart';
+import '../../providers/matches_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/match_service.dart';
 import '../../utils/app_colors.dart';
@@ -8,34 +9,45 @@ import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/matches/match_card.dart';
+import '../../widgets/state_views.dart';
 
 /// Matches. Owner: Turan.
 ///
 /// Screen 11 (tab): suggested roommates as cards, best score first. Swipe a
 /// card or tap ✕ to hide it; tap it to open Match detail.
 class MatchesScreen extends StatefulWidget {
+  /// Used to create a [MatchesProvider] when [provider] is not given.
   /// Defaults to [AppServices.matches].
   final MatchService? service;
 
-  const MatchesScreen({super.key, this.service});
+  /// The shared matches state, once it is registered app-wide. Without it,
+  /// the screen creates and disposes its own.
+  final MatchesProvider? provider;
+
+  const MatchesScreen({super.key, this.service, this.provider});
 
   @override
   State<MatchesScreen> createState() => _MatchesScreenState();
 }
 
 class _MatchesScreenState extends State<MatchesScreen> {
-  late final MatchService _service = widget.service ?? AppServices.matches;
-  late final Stream<List<Recommendation>> _matches = _service
-      .watchRecommendations();
+  late final MatchesProvider _matches =
+      widget.provider ??
+      MatchesProvider(service: widget.service ?? AppServices.matches);
 
-  /// Hidden cards leave the list at once, before the service's update
-  /// arrives; a swiped Dismissible must not stay in the tree.
-  final Set<String> _hidden = {};
+  @override
+  void dispose() {
+    if (widget.provider == null) _matches.dispose();
+    super.dispose();
+  }
 
-  void _hide(Recommendation match) {
-    setState(() => _hidden.add(match.otherUid));
-    _service.dismiss(match.otherUid);
+  Future<void> _hide(Recommendation match) async {
     _showMessage('${match.otherSummary.name} is hidden from your matches');
+    try {
+      await _matches.dismiss(match.otherUid);
+    } catch (_) {
+      if (mounted) _showMessage('Could not hide ${match.otherSummary.name}');
+    }
   }
 
   void _open(Recommendation match) =>
@@ -56,29 +68,29 @@ class _MatchesScreenState extends State<MatchesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Matches')),
-      body: StreamBuilder<List<Recommendation>>(
-        stream: _matches,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const _Message(
-              icon: Icons.cloud_off_outlined,
-              title: 'Could not load your matches',
-              text: 'Check your connection and open this tab again.',
+      body: ListenableBuilder(
+        listenable: _matches,
+        builder: (context, _) {
+          if (_matches.error != null) {
+            return ErrorView(
+              message:
+                  'Could not load your matches. Check your connection and '
+                  'try again.',
+              onRetry: _matches.refresh,
             );
           }
-          if (!snapshot.hasData) {
+          if (_matches.isLoading) {
             return const Center(child: CircularProgressIndicator());
           }
-          final matches = snapshot.data!
-              .where((m) => !_hidden.contains(m.otherUid))
-              .toList();
+          final matches = _matches.matches;
           if (matches.isEmpty) {
             return const _Message(
               icon: Icons.people_outline,
-              title: 'No matches left',
+              title: 'No matches yet',
               text:
-                  'You have hidden every suggestion. New matches appear when '
-                  'more students finish the questionnaire.',
+                  'Matches appear here when you have finished the '
+                  'questionnaire and students with a similar lifestyle have '
+                  'too. Students you hide stay hidden.',
             );
           }
           return ListView.separated(

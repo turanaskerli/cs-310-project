@@ -7,9 +7,12 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 
 import { outsider, seed, startEnvironment, student, unverifiedStudent } from './helpers.js';
@@ -36,7 +39,7 @@ beforeEach(async () => {
 describe('users (profiles)', () => {
   const profile = () => ({
     fullName: 'Alice A.',
-    gender: 'female',
+    sex: 'Female',
     program: 'Computer Science',
     year: 1,
     bio: 'Quiet and tidy.',
@@ -63,8 +66,9 @@ describe('users (profiles)', () => {
     await assertFails(setDoc(doc(bob, 'users/alice'), profile()));
   });
 
-  test('gender must be female or male', async () => {
-    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), gender: 'other' }));
+  test('sex must be Female or Male', async () => {
+    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), sex: 'Other' }));
+    await assertFails(setDoc(doc(alice, 'users/alice'), { ...profile(), gender: 'female' }));
   });
 
   test('unknown fields and the private student ID are rejected', async () => {
@@ -155,9 +159,61 @@ describe('questionnaire', () => {
     );
   });
 
-  test('traits are closed to the app', async () => {
-    await assertFails(getDoc(doc(alice, 'traits/alice')));
-    await assertFails(setDoc(doc(alice, 'traits/alice'), { gender: 'female' }));
+});
+
+describe('traits', () => {
+  const profile = (sex) => ({
+    sex,
+    traits: { sleep: { self: 2, tolerance: null } },
+    flags: [],
+    dealbreakers: [],
+    summary: { name: 'Alice', photoUrl: null, program: 'Economics', year: 1 },
+  });
+
+  beforeEach(async () => {
+    await seed(env, [
+      (db) => setDoc(doc(db, 'traits/bob'), profile('female')),
+      (db) => setDoc(doc(db, 'traits/dave'), profile('male')),
+    ]);
+  });
+
+  test('a student writes their own match profile', async () => {
+    await assertSucceeds(
+      setDoc(doc(alice, 'traits/alice'), { ...profile('female'), updatedAt: serverTimestamp() }),
+    );
+    await assertSucceeds(getDoc(doc(alice, 'traits/alice')));
+  });
+
+  test("nobody writes someone else's match profile or bad values", async () => {
+    await assertFails(
+      setDoc(doc(alice, 'traits/bob'), { ...profile('female'), updatedAt: serverTimestamp() }),
+    );
+    await assertFails(
+      setDoc(doc(alice, 'traits/alice'), { ...profile('other'), updatedAt: serverTimestamp() }),
+    );
+    await assertFails(
+      setDoc(doc(alice, 'traits/alice'), {
+        ...profile('female'),
+        answers: {},
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('students read same-sex profiles only', async () => {
+    await seed(env, [(db) => setDoc(doc(db, 'traits/alice'), profile('female'))]);
+
+    await assertSucceeds(getDoc(doc(alice, 'traits/bob')));
+    await assertFails(getDoc(doc(alice, 'traits/dave')));
+    await assertSucceeds(
+      getDocs(query(collection(alice, 'traits'), where('sex', '==', 'female'))),
+    );
+    await assertFails(getDocs(query(collection(alice, 'traits'), where('sex', '==', 'male'))));
+    await assertFails(getDocs(collection(alice, 'traits')));
+  });
+
+  test('a student without a match profile reads nobody else', async () => {
+    await assertFails(getDoc(doc(alice, 'traits/bob')));
   });
 });
 
@@ -173,9 +229,16 @@ describe('recommendations', () => {
     await assertSucceeds(updateDoc(doc(alice, candidate), { dismissed: true }));
   });
 
-  test('the owner cannot change the score or create candidates', async () => {
+  test('the owner can hide a student that has no candidate document yet', async () => {
+    await assertSucceeds(
+      setDoc(doc(alice, 'recommendations/alice/candidates/carol'), { dismissed: true }),
+    );
+  });
+
+  test('the owner cannot change the score or create scored candidates', async () => {
     await assertFails(updateDoc(doc(alice, candidate), { score: 100 }));
     await assertFails(setDoc(doc(alice, 'recommendations/alice/candidates/carol'), { score: 99 }));
+    await assertFails(setDoc(doc(bob, 'recommendations/alice/candidates/carol'), { dismissed: true }));
   });
 
   test("others cannot read someone's candidates", async () => {

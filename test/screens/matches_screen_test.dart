@@ -102,7 +102,7 @@ void main() {
     }
     await pumpScreen(tester);
 
-    expect(find.text('No matches left'), findsOneWidget);
+    expect(find.text('No matches yet'), findsOneWidget);
   });
 
   testWidgets('no overflow on a large phone', (tester) async {

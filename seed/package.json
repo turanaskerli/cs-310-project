@@ -1,0 +1,13 @@
+{
+  "name": "roommate-finder-seed",
+  "private": true,
+  "description": "Seeds demo students for the matching (users and traits documents).",
+  "type": "module",
+  "scripts": {
+    "seed": "node seed-demo-students.js",
+    "clear": "node seed-demo-students.js --clear"
+  },
+  "dependencies": {
+    "firebase-admin": "13.6.0"
+  }
+}

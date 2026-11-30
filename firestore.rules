@@ -77,10 +77,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isVerified();
       allow create, update: if isVerified() && isOwner(uid)
-        && hasOnly(['fullName', 'gender', 'program', 'year', 'bio',
+        && hasOnly(['fullName', 'sex', 'program', 'year', 'bio',
                     'photoUrl', 'intakeTerm', 'visible', 'questionnaireDone',
                     'consentVersion', 'consentAt', 'createdAt', 'updatedAt'])
-        && (!('gender' in incoming()) || incoming().gender in ['female', 'male'])
+        && (!('sex' in incoming()) || incoming().sex in ['Female', 'Male'])
         && optionalString('fullName', 80)
         && optionalString('bio', 300)
         && isServerTime('updatedAt');
@@ -122,18 +122,42 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
     }
 
-    // Written only by the matching function.
-    match /traits/{uid} {
-      allow read, write: if false;
+    // A student's per-criterion scores, worked out by their own app from
+    // their submitted answers (the Spark plan has no Cloud Functions). The
+    // raw answers stay private in answers/{uid}. Students of the same sex can
+    // read each other's to score their matches on the phone; the other sex
+    // never can, because the dorms are separated by sex.
+    function mySex() {
+      return get(/databases/$(database)/documents/traits/$(request.auth.uid)).data.sex;
     }
 
+    match /traits/{uid} {
+      allow read: if isOwner(uid)
+        || (isVerified() && resource.data.sex == mySex());
+      allow create, update: if isVerified() && isOwner(uid)
+        && hasOnly(['sex', 'traits', 'flags', 'dealbreakers', 'summary',
+                    'updatedAt'])
+        && incoming().sex in ['female', 'male']
+        && incoming().traits is map
+        && incoming().flags is list && incoming().flags.size() <= 10
+        && incoming().dealbreakers is list
+        && incoming().dealbreakers.size() <= 10
+        && incoming().summary is map
+        && isServerTime('updatedAt');
+      allow delete: if isOwner(uid); // deleting the account
+    }
+
+    // Matches are scored on the phone, so a candidate document only stores
+    // whether the owner hid that student.
     match /recommendations/{uid}/candidates/{otherUid} {
       allow read: if isOwner(uid);
+      allow create: if isVerified() && isOwner(uid)
+        && hasOnly(['dismissed'])
+        && incoming().dismissed is bool;
       // The owner may only hide a candidate.
       allow update: if isOwner(uid)
         && changesOnly(['dismissed'])
         && incoming().dismissed is bool;
-      allow create: if false;
       allow delete: if isOwner(uid); // deleting the account
     }
 
