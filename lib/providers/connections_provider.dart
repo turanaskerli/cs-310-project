@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../models/connection.dart';
 import '../models/recommendation.dart';
@@ -247,3 +248,27 @@ class ConnectionsProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// The [ConnectionsProvider] a screen should use, read once in `initState`:
+///
+/// - a new one around [service] when the screen was given one (a screen
+///   test);
+/// - otherwise the app-wide one from `AppProviders`;
+/// - otherwise (no app-wide one) a new one around the default services.
+///
+/// When [ConnectionsProviderLookup.owned] is true, the screen disposes it.
+ConnectionsProviderLookup connectionsFor(
+  BuildContext context, {
+  ConnectionService? service,
+}) {
+  if (service == null) {
+    final shared = Provider.of<ConnectionsProvider?>(context, listen: false);
+    if (shared != null) return (provider: shared, owned: false);
+  }
+  return (provider: ConnectionsProvider(service: service), owned: true);
+}
+
+typedef ConnectionsProviderLookup = ({
+  ConnectionsProvider provider,
+  bool owned,
+});
