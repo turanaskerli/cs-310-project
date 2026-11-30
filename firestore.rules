@@ -162,28 +162,189 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // Connections, chat and push (Package D drafts the state machine)
+    // Connections and chat (Package D)
     // ------------------------------------------------------------------
 
-    // Placeholder: the two users can read, and either of them can end an
-    // open connection (blocking and deleting an account do this). The rest
-    // of the state machine (pending -> accepted, confirmedBy, message
-    // limits) comes with Package D's draft.
-    match /connections/{connectionId} {
-      allow read: if isVerified() && request.auth.uid in resource.data.users;
-      allow update: if isVerified()
-        && request.auth.uid in resource.data.users
-        && resource.data.status in ['pending', 'accepted', 'confirmed']
+    // One document per pair of students: connections/{uidA_uidB}, the two
+    // uids sorted (connectionIdWith). Its status may only move like this:
+    //   pending   -> accepted or declined (by the receiver)
+    //   pending   -> cancelled (by the sender)
+    //   accepted  -> confirmed (when the second student confirms)
+    //   pending, accepted or confirmed -> ended (by either student)
+    // A declined, cancelled or ended pair may start a new request.
+
+    function connectionPath(connectionId) {
+      return /databases/$(database)/documents/connections/$(connectionId);
+    }
+
+    // [uid] blocked [other] (blocks/{uid}.uids, Package B).
+    function hasBlocked(uid, other) {
+      let path = /databases/$(database)/documents/blocks/$(uid);
+      return exists(path) && other in get(path).data.uids;
+    }
+
+    // The other student of a stored connection.
+    function partner() {
+      let users = resource.data.users;
+      return users[0] == request.auth.uid ? users[1] : users[0];
+    }
+
+    // The card details copied into a request (OtherSummary).
+    function isSummary(summary) {
+      return summary is map
+        && summary.keys().hasOnly(['name', 'photoUrl', 'program', 'year'])
+        && summary.name is string
+        && summary.name.size() <= 80;
+    }
+
+    // A complete new request from the signed-in student, written to the
+    // document of their pair, to someone who has not blocked them.
+    function isNewRequest(connectionId) {
+      let me = request.auth.uid;
+      let to = incoming().toUid;
+      return hasOnly(['users', 'fromUid', 'toUid', 'fromSummary', 'toSummary',
+                      'status', 'score', 'confirmedBy', 'unreadCount',
+                      'createdAt'])
+        && incoming().fromUid == me
+        && to is string
+        && to != me
+        && connectionId == connectionIdWith(to)
+        && incoming().users == [me, to]
+        && incoming().status == 'pending'
+        && isSummary(incoming().fromSummary)
+        && isSummary(incoming().toSummary)
+        && (!('score' in incoming())
+            || (incoming().score is int
+                && incoming().score >= 0 && incoming().score <= 100))
+        && incoming().confirmedBy == []
+        && incoming().unreadCount.keys().hasOnly([me, to])
+        && incoming().unreadCount[me] == 0
+        && incoming().unreadCount[to] == 0
+        && isServerTime('createdAt')
+        && !hasBlocked(to, me)
+        && !hasBlocked(me, to);
+    }
+
+    // The receiver accepts or declines a pending request.
+    function isAnswer() {
+      return resource.data.status == 'pending'
+        && resource.data.toUid == request.auth.uid
+        && incoming().status in ['accepted', 'declined']
+        && changesOnly(['status', 'respondedAt'])
+        && isServerTime('respondedAt');
+    }
+
+    // The sender takes back a pending request.
+    function isCancel() {
+      return resource.data.status == 'pending'
+        && resource.data.fromUid == request.auth.uid
+        && incoming().status == 'cancelled'
+        && changesOnly(['status', 'respondedAt'])
+        && isServerTime('respondedAt');
+    }
+
+    // Either student ends an open connection. Ending a chat, blocking and
+    // deleting an account (Package B) all write only the status.
+    function isEnding() {
+      return resource.data.status in ['pending', 'accepted', 'confirmed']
         && incoming().status == 'ended'
         && changesOnly(['status']);
-      allow create, delete: if false;
+    }
+
+    // "We're roommates": the signed-in student adds only themselves to
+    // confirmedBy. The second one also sets the status to confirmed, which
+    // lets each of them read the other's private details.
+    function isConfirm() {
+      let me = request.auth.uid;
+      let before = resource.data.confirmedBy;
+      let after = incoming().confirmedBy;
+      let both = after.hasAll(resource.data.users);
+      return resource.data.status == 'accepted'
+        && !(me in before)
+        && after.size() == before.size() + 1
+        && after.hasAll(before.concat([me]))
+        && changesOnly(['confirmedBy', 'status', 'confirmedAt'])
+        && ((both && incoming().status == 'confirmed'
+                  && isServerTime('confirmedAt'))
+            || (!both && incoming().status == 'accepted'
+                      && !('confirmedAt' in incoming())));
+    }
+
+    // Opening the chat sets only my own unread count back to 0.
+    function isMarkRead() {
+      let me = request.auth.uid;
+      return changesOnly(['unreadCount'])
+        && incoming().unreadCount.diff(resource.data.unreadCount)
+             .affectedKeys().hasOnly([me])
+        && incoming().unreadCount[me] == 0;
+    }
+
+    // The chat summary written together with a message (same batch): my
+    // message, the server time, and one more unread for my partner.
+    function isChatSummary() {
+      let me = request.auth.uid;
+      let other = partner();
+      return resource.data.status in ['accepted', 'confirmed']
+        && changesOnly(['lastMessage', 'lastMessageSenderUid', 'lastMessageAt',
+                        'unreadCount'])
+        && incoming().lastMessageSenderUid == me
+        && incoming().lastMessage is string
+        && incoming().lastMessage.size() > 0
+        && incoming().lastMessage.size() <= 1000
+        && isServerTime('lastMessageAt')
+        && incoming().unreadCount.diff(resource.data.unreadCount)
+             .affectedKeys().hasOnly([other])
+        && incoming().unreadCount[other] == resource.data.unreadCount[other] + 1;
+    }
+
+    match /connections/{connectionId} {
+      // The two students read their connection. Before it exists, a student
+      // may look up the id of a pair they belong to (sending a request
+      // checks first whether one is already open).
+      allow get: if isVerified()
+        && ((resource == null && request.auth.uid in connectionId.split('_'))
+            || (resource != null && request.auth.uid in resource.data.users));
+      // Lists must ask for `users array-contains <my uid>`.
+      allow list: if isVerified() && request.auth.uid in resource.data.users;
+
+      allow create: if isVerified() && isNewRequest(connectionId);
+      allow update: if isVerified()
+        && request.auth.uid in resource.data.users
+        && (isAnswer()
+            || isCancel()
+            || isEnding()
+            || isConfirm()
+            || isMarkRead()
+            || isChatSummary()
+            || (resource.data.status in ['declined', 'cancelled', 'ended']
+                && isNewRequest(connectionId)));
+      // Never deleted: ending keeps the messages readable for both.
+      allow delete: if false;
 
       match /messages/{messageId} {
         allow read: if isVerified()
-          && request.auth.uid in get(/databases/$(database)/documents/connections/$(connectionId)).data.users;
-        allow write: if false;
+          && request.auth.uid in get(connectionPath(connectionId)).data.users;
+        // Only in an open chat, as myself, and in the same batch as the chat
+        // summary (the connection's lastMessageAt becomes this request's
+        // time), so the Chats list and unread counts never miss a message.
+        allow create: if isVerified()
+          && request.auth.uid in get(connectionPath(connectionId)).data.users
+          && get(connectionPath(connectionId)).data.status in ['accepted', 'confirmed']
+          && hasOnly(['senderUid', 'text', 'sentAt'])
+          && incoming().senderUid == request.auth.uid
+          && incoming().text is string
+          && incoming().text.size() > 0
+          && incoming().text.size() <= 1000
+          && isServerTime('sentAt')
+          && getAfter(connectionPath(connectionId)).data.lastMessageAt == request.time;
+        // Messages cannot be edited or deleted.
+        allow update, delete: if false;
       }
     }
+
+    // ------------------------------------------------------------------
+    // Push (Package D, for later)
+    // ------------------------------------------------------------------
 
     // Device tokens: the owner writes, only functions read.
     match /pushTokens/{uid} {

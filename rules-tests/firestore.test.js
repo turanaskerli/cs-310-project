@@ -8,11 +8,13 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 import { outsider, seed, startEnvironment, student, unverifiedStudent } from './helpers.js';
@@ -273,18 +275,275 @@ describe('connections', () => {
     await assertFails(updateDoc(doc(alice, 'connections/alice_bob'), { status: 'ended', score: 100 }));
   });
 
-  test('creating connections waits for Package D rules', async () => {
-    await assertFails(setDoc(doc(alice, 'connections/alice_bob'), { users: ['alice', 'bob'], status: 'pending' }));
-  });
-
-  test('messages: participants can read, writing waits for Package D rules', async () => {
+  test('messages: participants can read, others cannot', async () => {
     await seed(env, [
       (db) => setDoc(doc(db, 'connections/alice_bob'), { users: ['alice', 'bob'], status: 'accepted' }),
-      (db) => setDoc(doc(db, 'connections/alice_bob/messages/m1'), { senderId: 'bob', text: 'Hi' }),
+      (db) => setDoc(doc(db, 'connections/alice_bob/messages/m1'), { senderUid: 'bob', text: 'Hi' }),
     ]);
     await assertSucceeds(getDoc(doc(alice, 'connections/alice_bob/messages/m1')));
     await assertFails(getDoc(doc(student(env, 'carol').firestore(), 'connections/alice_bob/messages/m1')));
-    await assertFails(addDoc(collection(alice, 'connections/alice_bob/messages'), { senderId: 'alice', text: 'Hey' }));
+  });
+});
+
+describe('connections: requests and chat (Package D)', () => {
+  const ref = (db) => doc(db, 'connections/alice_bob');
+
+  // A request from alice to bob, as FirebaseConnectionService writes it.
+  const request = (overrides = {}) => ({
+    users: ['alice', 'bob'],
+    fromUid: 'alice',
+    toUid: 'bob',
+    fromSummary: { name: 'Alice', photoUrl: null, program: 'Computer Science', year: 1 },
+    toSummary: { name: 'Bob', photoUrl: null, program: 'Economics', year: 1 },
+    status: 'pending',
+    score: 88,
+    confirmedBy: [],
+    unreadCount: { alice: 0, bob: 0 },
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  // The same request from bob to alice.
+  const requestFromBob = () =>
+    request({ users: ['bob', 'alice'], fromUid: 'bob', toUid: 'alice', unreadCount: { bob: 0, alice: 0 } });
+
+  // A stored connection (written with the rules off).
+  const stored = (overrides = {}) => ({ ...request(), createdAt: new Date(0), ...overrides });
+  const seedConnection = (overrides = {}) => seed(env, [(db) => setDoc(ref(db), stored(overrides))]);
+
+  describe('sending', () => {
+    test('a student can send a complete request to the pair document', async () => {
+      await assertSucceeds(setDoc(ref(alice), request()));
+    });
+
+    test('before it exists, only the two students can look the pair up', async () => {
+      await assertSucceeds(getDoc(ref(alice)));
+      await assertSucceeds(getDoc(ref(bob)));
+      await assertFails(getDoc(ref(student(env, 'carol').firestore())));
+    });
+
+    test('lists must ask for my own connections', async () => {
+      await seedConnection();
+      await assertSucceeds(getDocs(query(collection(alice, 'connections'), where('users', 'array-contains', 'alice'))));
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(bob, 'connections'),
+            where('users', 'array-contains', 'bob'),
+            where('toUid', '==', 'bob'),
+            where('status', '==', 'pending'),
+          ),
+        ),
+      );
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(alice, 'connections'),
+            where('users', 'array-contains', 'alice'),
+            where('status', 'in', ['accepted', 'confirmed']),
+          ),
+        ),
+      );
+      await assertFails(getDocs(collection(alice, 'connections')));
+      await assertFails(getDocs(query(collection(alice, 'connections'), where('toUid', '==', 'bob'))));
+    });
+
+    test('a request must come from me, to the right document, and be complete', async () => {
+      // Pretending to be alice.
+      await assertFails(setDoc(ref(bob), request()));
+      // Wrong document id for the pair.
+      await assertFails(setDoc(doc(alice, 'connections/bob_alice'), request()));
+      await assertFails(setDoc(doc(alice, 'connections/alice_carol'), request()));
+      // Already accepted, already confirmed, or with unread messages.
+      await assertFails(setDoc(ref(alice), request({ status: 'accepted' })));
+      await assertFails(setDoc(ref(alice), request({ confirmedBy: ['alice'] })));
+      await assertFails(setDoc(ref(alice), request({ unreadCount: { alice: 0, bob: 5 } })));
+      // Unknown fields, a made-up score, a phone time, or a wrong users list.
+      await assertFails(setDoc(ref(alice), request({ lastMessage: 'Hi' })));
+      await assertFails(setDoc(ref(alice), request({ score: 150 })));
+      await assertFails(setDoc(ref(alice), request({ createdAt: new Date() })));
+      await assertFails(setDoc(ref(alice), request({ users: ['alice', 'bob', 'carol'] })));
+      await assertFails(setDoc(ref(alice), request({ fromSummary: { name: 'x'.repeat(81) } })));
+    });
+
+    test('a request to myself is rejected', async () => {
+      await assertFails(
+        setDoc(
+          doc(alice, 'connections/alice_alice'),
+          request({ users: ['alice', 'alice'], toUid: 'alice', unreadCount: { alice: 0 } }),
+        ),
+      );
+    });
+
+    test('nobody can send a request across a block, in either direction', async () => {
+      await seed(env, [(db) => setDoc(doc(db, 'blocks/bob'), { uids: ['alice'] })]);
+      await assertFails(setDoc(ref(alice), request()));
+      await env.clearFirestore();
+      await seed(env, [(db) => setDoc(doc(db, 'blocks/alice'), { uids: ['bob'] })]);
+      await assertFails(setDoc(ref(alice), request()));
+    });
+
+    test('a declined, cancelled or ended pair can start again; an open one cannot', async () => {
+      for (const status of ['declined', 'cancelled', 'ended']) {
+        await seedConnection({ status, lastMessage: 'Old chat' });
+        await assertSucceeds(setDoc(ref(bob), requestFromBob()));
+      }
+      for (const status of ['pending', 'accepted', 'confirmed']) {
+        await seedConnection({ status });
+        await assertFails(setDoc(ref(bob), requestFromBob()));
+      }
+    });
+
+    test('connections are never deleted', async () => {
+      await seedConnection();
+      await assertFails(deleteDoc(ref(alice)));
+    });
+  });
+
+  describe('answering', () => {
+    const answer = (status) => ({ status, respondedAt: serverTimestamp() });
+
+    test('only the receiver accepts or declines', async () => {
+      await seedConnection();
+      await assertFails(updateDoc(ref(alice), answer('accepted')));
+      await assertSucceeds(updateDoc(ref(bob), answer('accepted')));
+
+      await seedConnection();
+      await assertFails(updateDoc(ref(alice), answer('declined')));
+      await assertSucceeds(updateDoc(ref(bob), answer('declined')));
+    });
+
+    test('only the sender cancels', async () => {
+      await seedConnection();
+      await assertFails(updateDoc(ref(bob), answer('cancelled')));
+      await assertSucceeds(updateDoc(ref(alice), answer('cancelled')));
+    });
+
+    test('an answer needs the server time and changes nothing else', async () => {
+      await seedConnection();
+      await assertFails(updateDoc(ref(bob), { status: 'accepted', respondedAt: new Date() }));
+      await assertFails(updateDoc(ref(bob), { ...answer('accepted'), score: 100 }));
+      await assertFails(updateDoc(ref(bob), { status: 'accepted' }));
+    });
+
+    test('an answered request cannot be answered again', async () => {
+      await seedConnection({ status: 'declined' });
+      await assertFails(updateDoc(ref(bob), answer('accepted')));
+      await seedConnection({ status: 'cancelled' });
+      await assertFails(updateDoc(ref(bob), answer('accepted')));
+    });
+  });
+
+  describe("we're roommates", () => {
+    test('each student confirms only themselves; the second one sets confirmed', async () => {
+      await seedConnection({ status: 'accepted' });
+      // Confirming for the other student, or finishing alone.
+      await assertFails(updateDoc(ref(alice), { confirmedBy: ['bob'] }));
+      await assertFails(
+        updateDoc(ref(alice), { confirmedBy: ['alice'], status: 'confirmed', confirmedAt: serverTimestamp() }),
+      );
+      await assertSucceeds(updateDoc(ref(alice), { confirmedBy: ['alice'] }));
+      // Twice is not allowed.
+      await assertFails(updateDoc(ref(alice), { confirmedBy: ['alice', 'alice'] }));
+      // Bob completes it, which must set the status.
+      await assertFails(updateDoc(ref(bob), { confirmedBy: ['alice', 'bob'] }));
+      await assertSucceeds(
+        updateDoc(ref(bob), { confirmedBy: ['alice', 'bob'], status: 'confirmed', confirmedAt: serverTimestamp() }),
+      );
+    });
+
+    test('then each can read the other student ID', async () => {
+      await seed(env, [
+        (db) => setDoc(doc(db, 'private/alice'), { studentId: '36688' }),
+        (db) => setDoc(ref(db), stored({ status: 'accepted', confirmedBy: ['alice'] })),
+      ]);
+      await assertFails(getDoc(doc(bob, 'private/alice')));
+      await assertSucceeds(
+        updateDoc(ref(bob), { confirmedBy: ['alice', 'bob'], status: 'confirmed', confirmedAt: serverTimestamp() }),
+      );
+      await assertSucceeds(getDoc(doc(bob, 'private/alice')));
+    });
+
+    test('a pending request cannot be confirmed', async () => {
+      await seedConnection();
+      await assertFails(updateDoc(ref(bob), { confirmedBy: ['bob'] }));
+    });
+  });
+
+  describe('chat', () => {
+    const message = (db, overrides = {}) => ({ senderUid: 'alice', text: 'Hi Bob!', sentAt: serverTimestamp(), ...overrides });
+    const summary = (overrides = {}) => ({
+      lastMessage: 'Hi Bob!',
+      lastMessageSenderUid: 'alice',
+      lastMessageAt: serverTimestamp(),
+      'unreadCount.bob': increment(1),
+      ...overrides,
+    });
+
+    // The message and the chat summary in one batch, as FirebaseChatService sends them.
+    const send = (db, { messageFields = {}, summaryFields = {} } = {}) => {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'connections/alice_bob/messages/m1'), message(db, messageFields));
+      batch.update(ref(db), summary(summaryFields));
+      return batch.commit();
+    };
+
+    test('a student can send a message with the chat summary', async () => {
+      await seedConnection({ status: 'accepted' });
+      await assertSucceeds(send(alice));
+    });
+
+    test('also once confirmed as roommates', async () => {
+      await seedConnection({ status: 'confirmed', confirmedBy: ['alice', 'bob'] });
+      await assertSucceeds(send(alice));
+    });
+
+    test('a message without the chat summary is rejected', async () => {
+      await seedConnection({ status: 'accepted' });
+      await assertFails(setDoc(doc(alice, 'connections/alice_bob/messages/m1'), message(alice)));
+    });
+
+    test('a message must be my own, non-empty and at most 1000 characters', async () => {
+      await seedConnection({ status: 'accepted' });
+      await assertFails(send(alice, { messageFields: { senderUid: 'bob' } }));
+      await assertFails(send(alice, { messageFields: { text: '' } }));
+      await assertFails(send(alice, { messageFields: { text: 'x'.repeat(1001) } }));
+      await assertFails(send(alice, { messageFields: { sentAt: new Date() } }));
+      await assertFails(send(alice, { messageFields: { edited: true } }));
+    });
+
+    test('the summary must name me and count one unread for my partner', async () => {
+      await seedConnection({ status: 'accepted' });
+      await assertFails(send(alice, { summaryFields: { lastMessageSenderUid: 'bob' } }));
+      await assertFails(send(alice, { summaryFields: { 'unreadCount.bob': increment(5) } }));
+      await assertFails(send(alice, { summaryFields: { 'unreadCount.bob': 0, 'unreadCount.alice': increment(1) } }));
+      await assertFails(send(alice, { summaryFields: { status: 'confirmed' } }));
+    });
+
+    test('no messages before accepting, after ending, or from outside', async () => {
+      for (const status of ['pending', 'declined', 'ended']) {
+        await seedConnection({ status });
+        await assertFails(send(alice));
+      }
+      await seedConnection({ status: 'accepted' });
+      await assertFails(send(student(env, 'carol').firestore()));
+    });
+
+    test('messages cannot be edited or deleted', async () => {
+      await seed(env, [
+        (db) => setDoc(ref(db), stored({ status: 'accepted' })),
+        (db) => setDoc(doc(db, 'connections/alice_bob/messages/m1'), { senderUid: 'alice', text: 'Hi', sentAt: new Date(0) }),
+      ]);
+      await assertFails(updateDoc(doc(alice, 'connections/alice_bob/messages/m1'), { text: 'Bye' }));
+      await assertFails(deleteDoc(doc(alice, 'connections/alice_bob/messages/m1')));
+    });
+
+    test('opening the chat clears only my own unread count', async () => {
+      await seedConnection({ status: 'accepted', unreadCount: { alice: 2, bob: 1 } });
+      await assertFails(updateDoc(ref(alice), { 'unreadCount.bob': 0 }));
+      await assertFails(updateDoc(ref(alice), { 'unreadCount.alice': 1 }));
+      await assertSucceeds(updateDoc(ref(alice), { 'unreadCount.alice': 0 }));
+    });
   });
 });
 
