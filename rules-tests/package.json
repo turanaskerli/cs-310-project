@@ -4,7 +4,7 @@
   "description": "Security rules tests for Firestore and Storage, run on the Local Emulator Suite.",
   "type": "module",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1",
     "test:emulator": "firebase emulators:exec --only firestore,storage --project demo-roommate-finder \"npm test\""
   },
   "devDependencies": {
