@@ -8,6 +8,7 @@ import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/matches/match_card.dart';
+import '../../widgets/matches/send_request.dart';
 import 'report_block_screen.dart';
 
 /// Match detail. Owner: Turan.
@@ -29,6 +30,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   late final MatchService _service = widget.service ?? AppServices.matches;
   Recommendation? _match;
   Future<List<TraitComparison>>? _comparison;
+  bool _sending = false;
 
   @override
   void didChangeDependencies() {
@@ -48,6 +50,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _sendRequest() async {
+    setState(() => _sending = true);
+    final message = await sendMatchRequest(context, _match!);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    _showMessage(message);
   }
 
   /// Opens Report or block. If the user blocked this student, hides them
@@ -139,9 +149,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Sending is wired to the connection service in a later step.
                   FilledButton(
-                    onPressed: () => _showMessage('Request sent to ${s.name}'),
+                    onPressed: _sending ? null : _sendRequest,
                     child: const Text('Send request'),
                   ),
                   TextButton(
