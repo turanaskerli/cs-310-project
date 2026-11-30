@@ -3,7 +3,16 @@ import 'package:collection/collection.dart';
 import '../utils/date_parsing.dart';
 import 'recommendation.dart';
 
-/// Where a roommate request stands.
+/// Where a roommate request stands. The allowed steps (the security rules
+/// enforce the same ones):
+///
+/// - pending -> accepted or declined (by the receiver), or cancelled (by the
+///   sender);
+/// - accepted -> confirmed, once both students pressed "We're roommates";
+/// - pending, accepted or confirmed -> ended (by either student).
+///
+/// A new request between the same two students reuses their document once
+/// it is declined, cancelled or ended.
 enum ConnectionStatus {
   /// Sent, waiting for the other student to answer.
   pending,
@@ -11,11 +20,19 @@ enum ConnectionStatus {
   /// Accepted: the two students can chat.
   accepted,
 
+  /// Both students pressed "We're roommates": they can still chat and now
+  /// see each other's student ID and contacts.
+  confirmed,
+
   /// The receiver said no.
   declined,
 
   /// The sender took the request back before it was answered.
-  cancelled;
+  cancelled,
+
+  /// One of the students ended it (ended the chat, blocked the other or
+  /// deleted their account). The messages stay readable.
+  ended;
 
   static ConnectionStatus fromName(String? name) =>
       ConnectionStatus.values.firstWhereOrNull((s) => s.name == name) ??
@@ -80,16 +97,30 @@ class Connection {
     this.respondedAt,
   });
 
+  /// The document id of the connection between [a] and [b]: both uids
+  /// sorted and joined by '_'. One document per pair is what stops
+  /// duplicate requests, and the security rules rely on the same id.
+  static String idFor(String a, String b) =>
+      a.compareTo(b) < 0 ? '${a}_$b' : '${b}_$a';
+
   List<String> get members => [fromUid, toUid];
 
   bool get isPending => status == ConnectionStatus.pending;
-  bool get isAccepted => status == ConnectionStatus.accepted;
+
+  /// The chat is open: accepted, and possibly confirmed as roommates since.
+  bool get isAccepted =>
+      status == ConnectionStatus.accepted ||
+      status == ConnectionStatus.confirmed;
+
+  /// Either student ended it; the chat is read-only.
+  bool get isEnded => status == ConnectionStatus.ended;
 
   /// Both students confirmed each other as roommates.
   bool get isConfirmed =>
-      isAccepted &&
-      confirmedBy.contains(fromUid) &&
-      confirmedBy.contains(toUid);
+      status == ConnectionStatus.confirmed ||
+      (status == ConnectionStatus.accepted &&
+          confirmedBy.contains(fromUid) &&
+          confirmedBy.contains(toUid));
 
   /// The request was sent to [myUid] (shown in the Incoming tab).
   bool isIncomingFor(String myUid) => toUid == myUid;
@@ -135,8 +166,8 @@ class Connection {
     'fromUid': fromUid,
     'toUid': toUid,
     // Lets Firestore find every connection of a user with one
-    // `array-contains` query.
-    'members': members,
+    // `array-contains` query; the security rules check it too.
+    'users': members,
     'fromSummary': fromSummary.toMap(),
     'toSummary': toSummary.toMap(),
     'status': status.name,

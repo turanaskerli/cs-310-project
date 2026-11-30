@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roommate_finder/models/connection.dart';
 import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 
@@ -107,12 +108,41 @@ void main() {
   test('by default the partner confirms too', () async {
     final c = await service.confirmRoommate('conn_aylin');
     expect(c.isConfirmed, isTrue);
+    expect(c.status, ConnectionStatus.confirmed);
+    // A confirmed chat stays in Chats.
+    final chats = await service.watchChats().first;
+    expect(chats.map((c) => c.id), contains('conn_aylin'));
     final contact = await service.getPartnerContact('conn_aylin');
     expect(contact!.instagram, '@aylinsahin');
   });
 
   test('only accepted connections can be confirmed', () async {
     expect(() => service.confirmRoommate('conn_elif'), throwsStateError);
+  });
+
+  test(
+    'end removes a chat and a request; ended ones cannot end again',
+    () async {
+      await service.end('conn_deniz');
+      await service.end('conn_mehmet');
+
+      final chats = await service.watchChats().first;
+      final outgoing = await service.watchOutgoingRequests().first;
+      expect(chats.map((c) => c.id), isNot(contains('conn_deniz')));
+      expect(outgoing.map((c) => c.id), isNot(contains('conn_mehmet')));
+      expect(service.findById('conn_deniz')!.isEnded, isTrue);
+      expect(() => service.end('conn_deniz'), throwsStateError);
+    },
+  );
+
+  test('a new request after an ended chat starts a fresh one', () async {
+    await service.end('conn_deniz');
+    final again = await service.sendRequest(
+      otherUid: 'mock_deniz',
+      other: const OtherSummary(name: 'Deniz'),
+    );
+    expect(again.id, isNot('conn_deniz'));
+    expect(again.isPending, isTrue);
   });
 
   test('markRead clears my unread count', () async {

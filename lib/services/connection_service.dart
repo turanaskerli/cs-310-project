@@ -4,8 +4,9 @@ import '../models/recommendation.dart';
 /// Roommate requests between the current user and other students, and the
 /// roommate confirmation at the end.
 ///
-/// Screens and providers depend on this interface only. Use
-/// `MockConnectionService` until the Firebase version exists.
+/// Screens and providers depend on this interface only.
+/// `FirebaseConnectionService` is the real one; `MockConnectionService`
+/// keeps widget tests working without Firebase.
 abstract class ConnectionService {
   /// The signed-in student's uid, used with the viewer-dependent helpers on
   /// [Connection].
@@ -40,6 +41,10 @@ abstract class ConnectionService {
 
   /// Takes back an outgoing request; it leaves the Outgoing tab.
   Future<void> cancel(String connectionId);
+
+  /// Ends a pending, accepted or confirmed connection, by either student.
+  /// It leaves Requests and Chats; an open Chat screen turns read-only.
+  Future<void> end(String connectionId);
 
   /// Records that I confirmed the partner as my roommate. Returns the updated
   /// connection; check [Connection.isConfirmed] to see if both have.
