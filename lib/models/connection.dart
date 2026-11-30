@@ -31,7 +31,7 @@ enum ConnectionStatus {
   cancelled,
 
   /// One of the students ended it (ended the chat, blocked the other or
-  /// deleted their account). The messages stay readable.
+  /// deleted their account). It leaves Chats; its messages are kept.
   ended;
 
   static ConnectionStatus fromName(String? name) =>

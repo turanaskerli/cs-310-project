@@ -22,8 +22,8 @@ import '../../widgets/matches/match_card.dart';
 /// and a "We're roommates" bar. Confirming asks first; once both students
 /// have confirmed, the Roommate confirmed screen opens.
 ///
-/// The menu can end the chat (after asking). An ended chat stays readable
-/// but takes no new messages, for both students.
+/// The menu can end the chat (after asking). When either student ends it,
+/// an open Chat screen turns read-only, and the chat leaves Chats.
 ///
 /// Opened from Chats with the [Connection] as the route argument.
 class ChatScreen extends StatefulWidget {
@@ -52,7 +52,6 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Null until the first list arrives.
   List<Message>? _messages;
   Object? _messagesError;
-  bool _sending = false;
   bool _confirming = false;
   bool _ending = false;
 
@@ -80,7 +79,11 @@ class _ChatScreenState extends State<ChatScreen> {
         .watchConnection(args.id)
         .listen(
           (c) {
-            if (c != null) setState(() => _connection = c);
+            if (c == null) return;
+            setState(() => _connection = c);
+            // Opening the chat, and every message that arrives while it is
+            // open, counts as read. Nothing to clear costs no write.
+            if (c.hasUnreadFor(_myUid)) _markRead();
           },
           onError: (Object _) {
             // Keep showing the last known state; the messages have their own
@@ -97,7 +100,6 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages = list;
         _messagesError = null;
       });
-      _markRead();
     }, onError: (Object e) => setState(() => _messagesError = e));
   }
 
@@ -127,14 +129,17 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _connections.markRead(_connection!.id);
     } catch (_) {
-      // Only the unread count is affected; try again on the next message.
+      // Only the unread count is affected; it is tried again with the next
+      // message.
     }
   }
 
+  /// Clearing the field right away stops a double tap from sending twice.
+  /// Send stays enabled meanwhile: offline, Firestore shows the message at
+  /// once but only finishes sending when the phone is back online.
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    if (text.isEmpty) return;
     _input.clear();
     try {
       await _chat.sendMessage(_connection!.id, text);
@@ -143,8 +148,6 @@ class _ChatScreenState extends State<ChatScreen> {
       // Give the text back so nothing typed is lost.
       if (_input.text.isEmpty) _input.text = text;
       _showMessage('Message not sent. Check your connection and try again.');
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -206,8 +209,8 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (context) => AlertDialog(
         title: Text('End your chat with $name?'),
         content: Text(
-          'You can both still read the messages, but nobody can send new '
-          'ones${connection.isConfirmed ? ', and your contact details are '
+          'The chat closes for both of you and leaves your Chats'
+          '${connection.isConfirmed ? ', and your contact details are '
                     'hidden again' : ''}. To talk again, one of you sends a '
           'new request from Matches.',
         ),
@@ -333,7 +336,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (open)
               _InputBar(
                 controller: _input,
-                canSend: _input.text.trim().isNotEmpty && !_sending,
+                canSend: _input.text.trim().isNotEmpty,
                 onSend: _send,
               ),
           ],
@@ -571,7 +574,7 @@ class _EndedBar extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
-              'This chat has ended. You can still read the messages.',
+              'This chat has ended. No new messages can be sent.',
               style: AppTextStyles.bodySmall,
             ),
           ),

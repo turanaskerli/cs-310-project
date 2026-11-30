@@ -99,6 +99,31 @@ void main() {
     );
   });
 
+  testWidgets('a message arriving while the chat is open is read', (
+    tester,
+  ) async {
+    await openChat(tester, connection('conn_deniz'));
+
+    await tester.runAsync(() async {
+      connections.recordMessage(
+        Message(
+          id: 'm1',
+          connectionId: 'conn_deniz',
+          senderUid: 'mock_deniz',
+          text: 'See you there!',
+          sentAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pumpAndSettle();
+
+    expect(
+      connection('conn_deniz').hasUnreadFor(MockConnectionService.myUid),
+      isFalse,
+    );
+  });
+
   testWidgets('Send is off until something is typed, then sends', (
     tester,
   ) async {
@@ -193,7 +218,7 @@ void main() {
     expect(connection('conn_deniz').isEnded, isTrue);
     expect(find.text('Your chat with Deniz has ended'), findsOneWidget);
     expect(
-      find.text('This chat has ended. You can still read the messages.'),
+      find.text('This chat has ended. No new messages can be sent.'),
       findsOneWidget,
     );
     // The old messages stay; sending and confirming are gone.
