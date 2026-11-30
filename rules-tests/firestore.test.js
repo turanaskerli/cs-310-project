@@ -364,6 +364,8 @@ describe('connections: requests and chat (Package D)', () => {
       await assertFails(setDoc(ref(alice), request({ createdAt: new Date() })));
       await assertFails(setDoc(ref(alice), request({ users: ['alice', 'bob', 'carol'] })));
       await assertFails(setDoc(ref(alice), request({ fromSummary: { name: 'x'.repeat(81) } })));
+      await assertFails(setDoc(ref(alice), request({ toSummary: { name: 'Bob', year: 'first' } })));
+      await assertFails(setDoc(ref(alice), request({ toSummary: { name: 'Bob', photoUrl: 42 } })));
     });
 
     test('a request to myself is rejected', async () => {
@@ -503,11 +505,23 @@ describe('connections: requests and chat (Package D)', () => {
       await assertFails(setDoc(doc(alice, 'connections/alice_bob/messages/m1'), message(alice)));
     });
 
-    test('a message must be my own, non-empty and at most 1000 characters', async () => {
+    test('1000 Turkish letters fit', async () => {
+      await seedConnection({ status: 'accepted' });
+      const turkish = 'ş'.repeat(1000);
+      await assertSucceeds(send(alice, { messageFields: { text: turkish }, summaryFields: { lastMessage: turkish } }));
+    });
+
+    test('1000 emoji fit', async () => {
+      await seedConnection({ status: 'accepted' });
+      const emoji = '😀'.repeat(1000);
+      await assertSucceeds(send(alice, { messageFields: { text: emoji }, summaryFields: { lastMessage: emoji } }));
+    });
+
+    test('a message must be my own, non-empty and not too long', async () => {
       await seedConnection({ status: 'accepted' });
       await assertFails(send(alice, { messageFields: { senderUid: 'bob' } }));
       await assertFails(send(alice, { messageFields: { text: '' } }));
-      await assertFails(send(alice, { messageFields: { text: 'x'.repeat(1001) } }));
+      await assertFails(send(alice, { messageFields: { text: 'x'.repeat(4001) } }));
       await assertFails(send(alice, { messageFields: { sentAt: new Date() } }));
       await assertFails(send(alice, { messageFields: { edited: true } }));
     });

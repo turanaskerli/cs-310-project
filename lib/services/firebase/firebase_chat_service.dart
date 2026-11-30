@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../models/connection.dart';
 import '../../models/message.dart';
+import '../../utils/date_parsing.dart';
 import '../chat_service.dart';
 
 /// Chat messages in Firestore, at `connections/{id}/messages/{messageId}`.
@@ -19,8 +20,11 @@ class FirebaseChatService implements ChatService {
   static const connectionsCollection = 'connections';
   static const messagesCollection = 'messages';
 
-  /// Same limit as the security rules and the Chat screen's text field.
-  static const maxLength = 1000;
+  /// Longest message stored, in UTF-16 code units (Dart's `length`); the
+  /// security rules use the same number. The Chat screen's field allows
+  /// 1000 characters, and an emoji or accented letter can take more than
+  /// one unit, so this leaves room for any 1000 characters a student types.
+  static const maxLength = 4000;
 
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
@@ -48,17 +52,47 @@ class FirebaseChatService implements ChatService {
   /// Oldest first. A message I just sent shows at once, before the server
   /// has saved it: Firestore keeps it last until its time is known, and
   /// [Message.fromMap] uses the current time meanwhile.
+  ///
+  /// Only messages of the current request are shown. When two students
+  /// whose chat ended send each other a new request, it reuses their
+  /// document, and the new chat starts empty (as the Chats list says)
+  /// instead of showing the old conversation.
   @override
-  Stream<List<Message>> watchMessages(String connectionId) =>
-      _messages(connectionId)
-          .orderBy('sentAt')
-          .snapshots()
-          .map(
-            (snapshot) => [
-              for (final doc in snapshot.docs)
+  Stream<List<Message>> watchMessages(String connectionId) async* {
+    final connection = await _read(_connection(connectionId));
+    final since = parseDate(connection?['createdAt']);
+    yield* _messages(connectionId)
+        .orderBy('sentAt')
+        .snapshots()
+        .map(
+          (snapshot) => [
+            for (final doc in snapshot.docs)
+              if (_isSince(doc.data(), since))
                 ?_parse(connectionId, doc.id, doc.data()),
-            ],
-          );
+          ],
+        );
+  }
+
+  /// A message whose server time is still on its way is one I just sent.
+  static bool _isSince(Map<String, dynamic> message, DateTime? since) {
+    final sentAt = parseDate(message['sentAt']);
+    return since == null || sentAt == null || !sentAt.isBefore(since);
+  }
+
+  /// The document from the phone's cache when it is there (the Chat screen
+  /// is listening to it, and the cache also works offline), otherwise from
+  /// the server.
+  static Future<Map<String, dynamic>?> _read(
+    DocumentReference<Map<String, dynamic>> ref,
+  ) async {
+    try {
+      final cached = await ref.get(const GetOptions(source: Source.cache));
+      if (cached.exists) return cached.data();
+    } on FirebaseException {
+      // Not in the cache yet.
+    }
+    return (await ref.get()).data();
+  }
 
   @override
   Future<Message> sendMessage(String connectionId, String text) async {
@@ -75,10 +109,9 @@ class FirebaseChatService implements ChatService {
     }
     final me = _uid;
 
-    // The Chat screen is already listening to this document, so this read
-    // normally comes from the phone's cache.
+    // The rules make the final check; this one gives a clear error early.
     final connectionRef = _connection(connectionId);
-    final data = (await connectionRef.get()).data();
+    final data = await _read(connectionRef);
     final connection = data == null
         ? null
         : Connection.fromMap(data, id: connectionId);

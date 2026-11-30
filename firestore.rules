@@ -194,7 +194,17 @@ service cloud.firestore {
       return summary is map
         && summary.keys().hasOnly(['name', 'photoUrl', 'program', 'year'])
         && summary.name is string
-        && summary.name.size() <= 80;
+        && summary.name.size() <= 80
+        && (!('photoUrl' in summary) || summary.photoUrl == null
+            || summary.photoUrl is string)
+        && (!('program' in summary) || summary.program is string)
+        && (!('year' in summary) || summary.year is int);
+    }
+
+    // Chat text: the app allows 1000 characters; emoji and accented letters
+    // can count as more than one, so the stored limit leaves room for them.
+    function isMessageText(text) {
+      return text is string && text.size() > 0 && text.size() <= 4000;
     }
 
     // A complete new request from the signed-in student, written to the
@@ -288,9 +298,7 @@ service cloud.firestore {
         && changesOnly(['lastMessage', 'lastMessageSenderUid', 'lastMessageAt',
                         'unreadCount'])
         && incoming().lastMessageSenderUid == me
-        && incoming().lastMessage is string
-        && incoming().lastMessage.size() > 0
-        && incoming().lastMessage.size() <= 1000
+        && isMessageText(incoming().lastMessage)
         && isServerTime('lastMessageAt')
         && incoming().unreadCount.diff(resource.data.unreadCount)
              .affectedKeys().hasOnly([other])
@@ -332,9 +340,7 @@ service cloud.firestore {
           && get(connectionPath(connectionId)).data.status in ['accepted', 'confirmed']
           && hasOnly(['senderUid', 'text', 'sentAt'])
           && incoming().senderUid == request.auth.uid
-          && incoming().text is string
-          && incoming().text.size() > 0
-          && incoming().text.size() <= 1000
+          && isMessageText(incoming().text)
           && isServerTime('sentAt')
           && getAfter(connectionPath(connectionId)).data.lastMessageAt == request.time;
         // Messages cannot be edited or deleted.

@@ -36,7 +36,8 @@ void main() {
         'status': status,
         'confirmedBy': <String>[],
         'unreadCount': {me: 0, other: 0},
-        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 1)),
+        // Before any message the tests send (those get the current time).
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
       });
 
   test('sendMessage saves the message and the chat summary together', () async {
@@ -139,6 +140,27 @@ void main() {
     await seedConnection();
     final outsider = FirebaseChatService(firestore: db, auth: authAs('mmm'));
     await expectLater(outsider.sendMessage(id, 'Hi'), throwsStateError);
+  });
+
+  test('a new request after an ended chat starts with no messages', () async {
+    await seedConnection();
+    // A message from the earlier chat, before this request was sent.
+    await db.collection('connections').doc(id).collection('messages').add({
+      'senderUid': other,
+      'text': 'From our old chat',
+      'sentAt': Timestamp.fromDate(DateTime(2025, 12, 1)),
+    });
+    await chat.sendMessage(id, 'Hi again!');
+
+    final messages = await chat.watchMessages(id).first;
+    expect(messages.map((m) => m.text), ['Hi again!']);
+  });
+
+  test('a long message in Turkish or with emoji is accepted', () async {
+    await seedConnection();
+    // 1000 characters, as the Chat screen allows; emoji take 2 units each.
+    await chat.sendMessage(id, 'ş' * 500 + '😀' * 500);
+    expect((await connection())['lastMessage'], hasLength(1500));
   });
 
   test('a message that cannot be read is skipped', () async {
