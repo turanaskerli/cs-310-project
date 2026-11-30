@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/connection.dart';
+import 'package:roommate_finder/models/message.dart';
 import 'package:roommate_finder/screens/chat/chats_screen.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
@@ -12,6 +13,17 @@ class _NoChatsService extends MockConnectionService {
 
   @override
   Stream<List<Connection>> watchChats() => Stream.value(const []);
+}
+
+/// The list fails to load the first time, as if the phone were offline.
+class _FlakyChatsService extends MockConnectionService {
+  _FlakyChatsService() : super(delay: Duration.zero);
+
+  int loads = 0;
+
+  @override
+  Stream<List<Connection>> watchChats() =>
+      ++loads == 1 ? Stream.error(StateError('offline')) : super.watchChats();
 }
 
 void main() {
@@ -96,6 +108,45 @@ void main() {
     await pumpScreen(tester, using: empty);
 
     expect(find.text('No chats yet'), findsOneWidget);
+  });
+
+  testWidgets('a load error offers Try again, which loads the chats', (
+    tester,
+  ) async {
+    final flaky = _FlakyChatsService();
+    addTearDown(flaky.dispose);
+    await pumpScreen(tester, using: flaky);
+
+    expect(find.textContaining('Could not load your chats'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Deniz Yılmaz'), findsOneWidget);
+  });
+
+  testWidgets('a new message moves the chat to the top', (tester) async {
+    await pumpScreen(tester);
+    expect(
+      tester.getTopLeft(find.text('Deniz Yılmaz')).dy,
+      lessThan(tester.getTopLeft(find.text('Selin Koç')).dy),
+    );
+
+    service.recordMessage(
+      Message(
+        id: 'm1',
+        connectionId: 'conn_selin',
+        senderUid: 'mock_selin',
+        text: 'Did you apply yet?',
+        sentAt: DateTime.now(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Did you apply yet?'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Selin Koç')).dy,
+      lessThan(tester.getTopLeft(find.text('Deniz Yılmaz')).dy),
+    );
   });
 
   testWidgets('long names and messages fit on a small phone', (tester) async {

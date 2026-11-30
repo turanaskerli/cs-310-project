@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/connection.dart';
+import '../../providers/connections_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/connection_service.dart';
 import '../../utils/app_colors.dart';
@@ -16,9 +18,12 @@ import '../../widgets/matches/match_card.dart';
 /// partner's student ID, phone and Instagram, each with a copy button, and
 /// explains how to request each other in the dorm application.
 ///
+/// The details are read from the partner's `private/{uid}` document, which
+/// the security rules open only once the connection is confirmed.
+///
 /// Opened from Chat with the [Connection] as the route argument.
 class RoommateConfirmedScreen extends StatefulWidget {
-  /// Defaults to [AppServices.connections].
+  /// Defaults to the app-wide [ConnectionsProvider]'s service.
   final ConnectionService? service;
 
   const RoommateConfirmedScreen({super.key, this.service});
@@ -29,11 +34,19 @@ class RoommateConfirmedScreen extends StatefulWidget {
 }
 
 class _RoommateConfirmedScreenState extends State<RoommateConfirmedScreen> {
-  late final ConnectionService _service =
-      widget.service ?? AppServices.connections;
+  late final ConnectionService _service;
 
   Connection? _connection;
   Future<RoommateContact?>? _contact;
+
+  @override
+  void initState() {
+    super.initState();
+    _service =
+        widget.service ??
+        context.read<ConnectionsProvider?>()?.service ??
+        AppServices.connections;
+  }
 
   @override
   void didChangeDependencies() {
@@ -153,13 +166,20 @@ class _RoommateConfirmedScreenState extends State<RoommateConfirmedScreen> {
               Card(
                 child: Column(
                   children: [
-                    _DetailRow(
-                      icon: Icons.badge_outlined,
-                      label: 'Student ID',
-                      value: contact.studentId,
-                      highlight: true,
-                      onCopy: () => _copy('Student ID', contact.studentId),
-                    ),
+                    if (contact.studentId.isEmpty)
+                      const _DetailRow(
+                        icon: Icons.badge_outlined,
+                        label: 'Student ID',
+                        value: 'Not added yet',
+                      )
+                    else
+                      _DetailRow(
+                        icon: Icons.badge_outlined,
+                        label: 'Student ID',
+                        value: contact.studentId,
+                        highlight: true,
+                        onCopy: () => _copy('Student ID', contact.studentId),
+                      ),
                     if (contact.phone case final phone?) ...[
                       const Divider(height: 1),
                       _DetailRow(
@@ -208,13 +228,15 @@ class _DetailRow extends StatelessWidget {
   final String label;
   final String value;
   final bool highlight;
-  final VoidCallback onCopy;
+
+  /// Null hides the copy button, e.g. when there is nothing to copy.
+  final VoidCallback? onCopy;
 
   const _DetailRow({
     required this.icon,
     required this.label,
     required this.value,
-    required this.onCopy,
+    this.onCopy,
     this.highlight = false,
   });
 
@@ -245,12 +267,13 @@ class _DetailRow extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            onPressed: onCopy,
-            tooltip: 'Copy $label',
-            icon: const Icon(Icons.copy, size: 20),
-            color: AppColors.textSecondary,
-          ),
+          if (onCopy != null)
+            IconButton(
+              onPressed: onCopy,
+              tooltip: 'Copy $label',
+              icon: const Icon(Icons.copy, size: 20),
+              color: AppColors.textSecondary,
+            ),
         ],
       ),
     );
@@ -288,10 +311,15 @@ class _Reminder extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Enter $partnerName\'s student ID ($studentId) in the '
-                  'roommate request field, and ask $partnerName to enter '
-                  'yours. The request only counts if you both do it before '
-                  'the deadline.',
+                  studentId.isEmpty
+                      ? '$partnerName has not added a student ID yet; ask '
+                            'for it in the chat. You both enter each other\'s '
+                            'ID in the roommate request field, and it only '
+                            'counts if you both do it before the deadline.'
+                      : 'Enter $partnerName\'s student ID ($studentId) in '
+                            'the roommate request field, and ask $partnerName '
+                            'to enter yours. The request only counts if you '
+                            'both do it before the deadline.',
                   style: AppTextStyles.bodySmall.copyWith(
                     color: AppColors.textPrimary,
                   ),

@@ -99,16 +99,18 @@ class MockConnectionService implements ConnectionService {
   @override
   Future<void> accept(String connectionId) async {
     _replace(
-      _incomingPending(connectionId)
-          .copyWith(status: ConnectionStatus.accepted, respondedAt: _now()),
+      _incomingPending(
+        connectionId,
+      ).copyWith(status: ConnectionStatus.accepted, respondedAt: _now()),
     );
   }
 
   @override
   Future<void> decline(String connectionId) async {
     _replace(
-      _incomingPending(connectionId)
-          .copyWith(status: ConnectionStatus.declined, respondedAt: _now()),
+      _incomingPending(
+        connectionId,
+      ).copyWith(status: ConnectionStatus.declined, respondedAt: _now()),
     );
   }
 
@@ -124,18 +126,31 @@ class MockConnectionService implements ConnectionService {
   }
 
   @override
+  Future<void> end(String connectionId) async {
+    final c = _find(connectionId);
+    if (!c.isPending && !c.isAccepted) {
+      throw StateError('Only open connections can be ended');
+    }
+    _replace(c.copyWith(status: ConnectionStatus.ended));
+  }
+
+  @override
   Future<Connection> confirmRoommate(String connectionId) async {
     await Future<void>.delayed(delay);
     final c = _find(connectionId);
     if (!c.isAccepted) {
       throw StateError('Only accepted connections can be confirmed');
     }
+    final confirmedBy = {
+      ...c.confirmedBy,
+      myUid,
+      if (partnerAlwaysConfirms) c.otherUid(myUid),
+    }.toList();
+    // Same as Firestore: once both confirmed, the status says so.
+    final both = c.members.every(confirmedBy.contains);
     final updated = c.copyWith(
-      confirmedBy: {
-        ...c.confirmedBy,
-        myUid,
-        if (partnerAlwaysConfirms) c.otherUid(myUid),
-      }.toList(),
+      confirmedBy: confirmedBy,
+      status: both ? ConnectionStatus.confirmed : c.status,
     );
     _replace(updated);
     return updated;
@@ -158,7 +173,8 @@ class MockConnectionService implements ConnectionService {
   }
 
   /// Updates the chat summary after a message is sent. Called by
-  /// `MockChatService`; in Firebase a Cloud Function does this.
+  /// `MockChatService`; `FirebaseChatService` writes it in the same batch as
+  /// the message.
   void recordMessage(Message message) {
     final c = _find(message.connectionId);
     final receiver = c.otherUid(message.senderUid);

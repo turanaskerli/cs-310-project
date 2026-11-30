@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roommate_finder/models/connection.dart';
+import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/screens/requests/requests_screen.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
@@ -10,6 +12,19 @@ class _OfflineConnectionService extends MockConnectionService {
 
   @override
   Future<void> accept(String connectionId) async => throw StateError('offline');
+}
+
+/// Incoming requests fail to load the first time, as if the phone were
+/// offline.
+class _FlakyIncomingService extends MockConnectionService {
+  _FlakyIncomingService() : super(delay: Duration.zero);
+
+  int loads = 0;
+
+  @override
+  Stream<List<Connection>> watchIncomingRequests() => ++loads == 1
+      ? Stream.error(StateError('offline'))
+      : super.watchIncomingRequests();
 }
 
 void main() {
@@ -154,6 +169,39 @@ void main() {
       find.text('Could not accept the request. Try again.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a load error offers Try again, which loads the requests', (
+    tester,
+  ) async {
+    service = _FlakyIncomingService();
+    await pumpScreen(tester);
+
+    expect(find.textContaining('Could not load your requests'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Elif Kaya'), findsOneWidget);
+    expect(find.text('Incoming (3)'), findsOneWidget);
+  });
+
+  testWidgets('a request another student sends shows up at once', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.text('Outgoing (2)'));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(
+      () => service.sendRequest(
+        otherUid: 'mock_burak',
+        other: const OtherSummary(name: 'Burak Aydın'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Outgoing (3)'), findsOneWidget);
+    expect(find.text('Burak Aydın'), findsOneWidget);
   });
 
   testWidgets('no overflow on a small or a large phone', (tester) async {

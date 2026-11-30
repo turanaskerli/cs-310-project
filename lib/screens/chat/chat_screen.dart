@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/connection.dart';
 import '../../models/message.dart';
+import '../../providers/connections_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/chat_service.dart';
 import '../../services/connection_service.dart';
@@ -20,12 +22,15 @@ import '../../widgets/matches/match_card.dart';
 /// and a "We're roommates" bar. Confirming asks first; once both students
 /// have confirmed, the Roommate confirmed screen opens.
 ///
+/// The menu can end the chat (after asking). When either student ends it,
+/// an open Chat screen turns read-only, and the chat leaves Chats.
+///
 /// Opened from Chats with the [Connection] as the route argument.
 class ChatScreen extends StatefulWidget {
-  /// Defaults to [AppServices.connections].
+  /// Defaults to the app-wide [ConnectionsProvider]'s service.
   final ConnectionService? connectionService;
 
-  /// Defaults to [AppServices.chat].
+  /// Defaults to the app-wide [ConnectionsProvider]'s chat service.
   final ChatService? chatService;
 
   const ChatScreen({super.key, this.connectionService, this.chatService});
@@ -35,9 +40,8 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  late final ConnectionService _connections =
-      widget.connectionService ?? AppServices.connections;
-  late final ChatService _chat = widget.chatService ?? AppServices.chat;
+  late final ConnectionService _connections;
+  late final ChatService _chat;
 
   final _input = TextEditingController();
 
@@ -48,12 +52,16 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Null until the first list arrives.
   List<Message>? _messages;
   Object? _messagesError;
-  bool _sending = false;
   bool _confirming = false;
+  bool _ending = false;
 
   @override
   void initState() {
     super.initState();
+    final shared = context.read<ConnectionsProvider?>();
+    _connections =
+        widget.connectionService ?? shared?.service ?? AppServices.connections;
+    _chat = widget.chatService ?? shared?.chat ?? AppServices.chat;
     _input.addListener(() => setState(() {}));
   }
 
@@ -65,17 +73,43 @@ class _ChatScreenState extends State<ChatScreen> {
     if (args is! Connection) return;
     _connection = args;
     // The argument is a snapshot; follow the live connection so the
-    // roommate bar updates when the partner confirms.
-    _connectionSub = _connections.watchConnection(args.id).listen((c) {
-      if (c != null) setState(() => _connection = c);
-    });
-    _messagesSub = _chat.watchMessages(args.id).listen((list) {
+    // roommate bar updates when the partner confirms, and the chat turns
+    // read-only if either student ends it.
+    _connectionSub = _connections
+        .watchConnection(args.id)
+        .listen(
+          (c) {
+            if (c == null) return;
+            setState(() => _connection = c);
+            // Opening the chat, and every message that arrives while it is
+            // open, counts as read. Nothing to clear costs no write.
+            if (c.hasUnreadFor(_myUid)) _markRead();
+          },
+          onError: (Object _) {
+            // Keep showing the last known state; the messages have their own
+            // error view.
+          },
+        );
+    _listenToMessages();
+  }
+
+  void _listenToMessages() {
+    _messagesSub?.cancel();
+    _messagesSub = _chat.watchMessages(_connection!.id).listen((list) {
       setState(() {
         _messages = list;
         _messagesError = null;
       });
-      _markRead();
     }, onError: (Object e) => setState(() => _messagesError = e));
+  }
+
+  /// From the error view's Try again.
+  void _retryMessages() {
+    setState(() {
+      _messages = null;
+      _messagesError = null;
+    });
+    _listenToMessages();
   }
 
   @override
@@ -95,14 +129,17 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _connections.markRead(_connection!.id);
     } catch (_) {
-      // Only the unread count is affected; try again on the next message.
+      // Only the unread count is affected; it is tried again with the next
+      // message.
     }
   }
 
+  /// Clearing the field right away stops a double tap from sending twice.
+  /// Send stays enabled meanwhile: offline, Firestore shows the message at
+  /// once but only finishes sending when the phone is back online.
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    if (text.isEmpty) return;
     _input.clear();
     try {
       await _chat.sendMessage(_connection!.id, text);
@@ -111,8 +148,6 @@ class _ChatScreenState extends State<ChatScreen> {
       // Give the text back so nothing typed is lost.
       if (_input.text.isEmpty) _input.text = text;
       _showMessage('Message not sent. Check your connection and try again.');
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -166,6 +201,45 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _endChat() async {
+    final connection = _connection!;
+    final name = _partnerName;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('End your chat with $name?'),
+        content: Text(
+          'The chat closes for both of you and leaves your Chats'
+          '${connection.isConfirmed ? ', and your contact details are '
+                    'hidden again' : ''}. To talk again, one of you sends a '
+          'new request from Matches.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep chatting'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('End chat'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _ending = true);
+    try {
+      await _connections.end(connection.id);
+      _showMessage('Your chat with $name has ended');
+    } catch (_) {
+      _showMessage('Could not end the chat. Try again.');
+    } finally {
+      if (mounted) setState(() => _ending = false);
+    }
+  }
+
   void _openConfirmed() => Navigator.pushNamed(
     context,
     AppRoutes.roommateConfirmed,
@@ -173,6 +247,7 @@ class _ChatScreenState extends State<ChatScreen> {
   );
 
   void _showMessage(String text) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
@@ -198,8 +273,24 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final s = connection.otherSummary(_myUid);
+    // Ended (or, in theory, no longer accepted): read-only for both.
+    final open = connection.isAccepted;
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          if (open)
+            PopupMenuButton<_ChatAction>(
+              tooltip: 'More',
+              enabled: !_ending,
+              // Runs after the menu has closed, so the dialog opens cleanly.
+              onSelected: (action) => switch (action) {
+                _ChatAction.end => _endChat(),
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: _ChatAction.end, child: Text('End chat')),
+              ],
+            ),
+        ],
         titleSpacing: 0,
         title: Row(
           children: [
@@ -230,20 +321,24 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _RoommateBar(
-              connection: connection,
-              myUid: _myUid,
-              partnerName: _partnerName,
-              busy: _confirming,
-              onConfirm: _confirmRoommate,
-              onOpenConfirmed: _openConfirmed,
-            ),
+            if (open)
+              _RoommateBar(
+                connection: connection,
+                myUid: _myUid,
+                partnerName: _partnerName,
+                busy: _confirming,
+                onConfirm: _confirmRoommate,
+                onOpenConfirmed: _openConfirmed,
+              )
+            else
+              const _EndedBar(),
             Expanded(child: _messageList()),
-            _InputBar(
-              controller: _input,
-              canSend: _input.text.trim().isNotEmpty && !_sending,
-              onSend: _send,
-            ),
+            if (open)
+              _InputBar(
+                controller: _input,
+                canSend: _input.text.trim().isNotEmpty,
+                onSend: _send,
+              ),
           ],
         ),
       ),
@@ -253,20 +348,42 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _messageList() {
     final messages = _messages;
     if (_messagesError != null && messages == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(AppSpacing.xl),
-          child: Text(
-            'Could not load the messages. Check your connection and open '
-            'this chat again.',
-            style: AppTextStyles.bodySmall,
-            textAlign: TextAlign.center,
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Could not load the messages. Check your connection and try '
+                'again.',
+                style: AppTextStyles.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              OutlinedButton(
+                onPressed: _retryMessages,
+                child: const Text('Try again'),
+              ),
+            ],
           ),
         ),
       );
     }
     if (messages == null) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (messages.isEmpty && !_connection!.isAccepted) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.xl),
+          child: Text(
+            'No messages were sent in this chat.',
+            style: AppTextStyles.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
     }
     if (messages.isEmpty) {
       return Center(
@@ -424,6 +541,44 @@ class _RoommateBar extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+enum _ChatAction { end }
+
+/// Takes the roommate bar's place once the chat has ended.
+class _EndedBar extends StatelessWidget {
+  const _EndedBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenPadding,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.lock_outline,
+            size: 20,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'This chat has ended. No new messages can be sent.',
+              style: AppTextStyles.bodySmall,
+            ),
+          ),
+        ],
       ),
     );
   }

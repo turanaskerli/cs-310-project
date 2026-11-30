@@ -1,9 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../models/connection.dart';
-import '../../services/app_services.dart';
+import '../../providers/connections_provider.dart';
 import '../../services/connection_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
@@ -11,6 +9,7 @@ import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../utils/chat_time.dart';
 import '../../widgets/matches/match_card.dart';
+import '../../widgets/state_views.dart';
 
 /// Chats. Owner: Arda.
 ///
@@ -18,8 +17,12 @@ import '../../widgets/matches/match_card.dart';
 /// the other student's photo, the last message, its time and an unread
 /// count. Tapping a row opens the Chat screen with the [Connection] as the
 /// route argument.
+///
+/// The list comes from the app-wide [ConnectionsProvider], so an accepted
+/// request and every new message show up here at once.
 class ChatsScreen extends StatefulWidget {
-  /// Defaults to [AppServices.connections].
+  /// Shows this service through a [ConnectionsProvider] of its own instead
+  /// of the app-wide one, e.g. a mock in a screen test.
   final ConnectionService? service;
 
   const ChatsScreen({super.key, this.service});
@@ -29,29 +32,21 @@ class ChatsScreen extends StatefulWidget {
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  late final ConnectionService _service =
-      widget.service ?? AppServices.connections;
-  late final StreamSubscription<List<Connection>> _sub;
-
-  /// Null until the first list arrives.
-  List<Connection>? _chats;
-  Object? _error;
+  late final ConnectionsProvider _connections;
+  late final bool _ownsProvider;
 
   @override
   void initState() {
     super.initState();
-    _sub = _service.watchChats().listen(
-      (list) => setState(() {
-        _chats = list;
-        _error = null;
-      }),
-      onError: (Object e) => setState(() => _error = e),
-    );
+    final lookup = connectionsFor(context, service: widget.service);
+    _connections = lookup.provider;
+    _ownsProvider = lookup.owned;
+    _connections.start();
   }
 
   @override
   void dispose() {
-    _sub.cancel();
+    if (_ownsProvider) _connections.dispose();
     super.dispose();
   }
 
@@ -62,22 +57,23 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Chats')),
-      body: _body(),
+      body: ListenableBuilder(
+        listenable: _connections,
+        builder: (context, _) => _body(),
+      ),
     );
   }
 
   Widget _body() {
-    final chats = _chats;
-    if (_error != null && chats == null) {
-      return const _Message(
-        icon: Icons.cloud_off_outlined,
-        title: 'Could not load your chats',
-        text: 'Check your connection and open this tab again.',
+    final chats = _connections.chats;
+    if (_connections.chatsError != null && chats == null) {
+      return ErrorView(
+        message:
+            'Could not load your chats. Check your connection and try again.',
+        onRetry: _connections.refresh,
       );
     }
-    if (chats == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (chats == null) return const LoadingView();
     if (chats.isEmpty) {
       return const _Message(
         icon: Icons.chat_bubble_outline,
@@ -88,7 +84,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       );
     }
     final now = DateTime.now();
-    final myUid = _service.currentUid;
+    final myUid = _connections.currentUid;
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       itemCount: chats.length,

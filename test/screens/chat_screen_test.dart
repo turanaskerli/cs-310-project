@@ -1,11 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/connection.dart';
+import 'package:roommate_finder/models/message.dart';
 import 'package:roommate_finder/screens/chat/chat_screen.dart';
 import 'package:roommate_finder/services/mock/mock_chat_service.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
+
+/// The messages fail to load the first time, as if the phone were offline.
+class _FlakyChatService extends MockChatService {
+  _FlakyChatService(MockConnectionService connections)
+    : super(connections: connections, delay: Duration.zero);
+
+  int loads = 0;
+
+  @override
+  Stream<List<Message>> watchMessages(String connectionId) => ++loads == 1
+      ? Stream.error(StateError('offline'))
+      : super.watchMessages(connectionId);
+}
 
 void main() {
   late MockConnectionService connections;
@@ -85,6 +99,31 @@ void main() {
     );
   });
 
+  testWidgets('a message arriving while the chat is open is read', (
+    tester,
+  ) async {
+    await openChat(tester, connection('conn_deniz'));
+
+    await tester.runAsync(() async {
+      connections.recordMessage(
+        Message(
+          id: 'm1',
+          connectionId: 'conn_deniz',
+          senderUid: 'mock_deniz',
+          text: 'See you there!',
+          sentAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pumpAndSettle();
+
+    expect(
+      connection('conn_deniz').hasUnreadFor(MockConnectionService.myUid),
+      isFalse,
+    );
+  });
+
   testWidgets('Send is off until something is typed, then sends', (
     tester,
   ) async {
@@ -152,6 +191,71 @@ void main() {
     expect(find.text('Waiting for Deniz to confirm.'), findsOneWidget);
     expect(find.text("We're roommates"), findsNothing);
     expect(find.textContaining("You'll see their student ID"), findsOneWidget);
+  });
+
+  testWidgets('End chat asks first, then the chat turns read-only', (
+    tester,
+  ) async {
+    await openChat(tester, connection('conn_deniz'));
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('End chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('End your chat with Deniz?'), findsOneWidget);
+
+    await tester.tap(find.text('Keep chatting'));
+    await tester.pumpAndSettle();
+    expect(connection('conn_deniz').isAccepted, isTrue);
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('End chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'End chat'));
+    await tester.pumpAndSettle();
+
+    expect(connection('conn_deniz').isEnded, isTrue);
+    expect(find.text('Your chat with Deniz has ended'), findsOneWidget);
+    expect(
+      find.text('This chat has ended. No new messages can be sent.'),
+      findsOneWidget,
+    );
+    // The old messages stay; sending and confirming are gone.
+    expect(
+      find.text('Do you want to meet at the library tomorrow?'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text("We're roommates"), findsNothing);
+    expect(find.byTooltip('More'), findsNothing);
+  });
+
+  testWidgets('when the partner ends the chat, it turns read-only at once', (
+    tester,
+  ) async {
+    await openChat(tester, connection('conn_aylin'));
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.runAsync(() => connections.end('conn_aylin'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsNothing);
+    expect(find.textContaining('This chat has ended'), findsOneWidget);
+  });
+
+  testWidgets('a message load error offers Try again', (tester) async {
+    chat = _FlakyChatService(connections);
+    await openChat(tester, connection('conn_deniz'));
+    expect(find.textContaining('Could not load the messages'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Do you want to meet at the library tomorrow?'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('without a connection it says the chat is gone', (tester) async {

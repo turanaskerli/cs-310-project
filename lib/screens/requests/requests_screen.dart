@@ -1,14 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../models/connection.dart';
-import '../../services/app_services.dart';
+import '../../providers/connections_provider.dart';
 import '../../services/connection_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/matches/match_card.dart';
+import '../../widgets/state_views.dart';
 
 /// Requests. Owner: Arda.
 ///
@@ -16,8 +15,12 @@ import '../../widgets/matches/match_card.dart';
 /// accepted, which opens a chat, or declined; outgoing ones can be
 /// cancelled. Swiping a card left declines or cancels it, after a
 /// confirmation.
+///
+/// The lists come from the app-wide [ConnectionsProvider], so a request sent
+/// from Matches, or one another student sends, shows up here at once.
 class RequestsScreen extends StatefulWidget {
-  /// Defaults to [AppServices.connections].
+  /// Shows this service through a [ConnectionsProvider] of its own instead
+  /// of the app-wide one, e.g. a mock in a screen test.
   final ConnectionService? service;
 
   const RequestsScreen({super.key, this.service});
@@ -27,92 +30,59 @@ class RequestsScreen extends StatefulWidget {
 }
 
 class _RequestsScreenState extends State<RequestsScreen> {
-  late final ConnectionService _service =
-      widget.service ?? AppServices.connections;
-
-  late final StreamSubscription<List<Connection>> _incomingSub;
-  late final StreamSubscription<List<Connection>> _outgoingSub;
-
-  /// Null until the first list arrives.
-  List<Connection>? _incoming;
-  List<Connection>? _outgoing;
-  Object? _incomingError;
-  Object? _outgoingError;
-
-  /// Answered cards leave the list at once, before the service's update
-  /// arrives; a swiped Dismissible must not stay in the tree. A card comes
-  /// back if the service call fails.
-  final Set<String> _removed = {};
+  late final ConnectionsProvider _connections;
+  late final bool _ownsProvider;
 
   @override
   void initState() {
     super.initState();
-    // Both lists are watched here, not in each tab, so the tab labels can
-    // show the counts.
-    _incomingSub = _service.watchIncomingRequests().listen(
-      (list) => setState(() {
-        _incoming = list;
-        _incomingError = null;
-      }),
-      onError: (Object e) => setState(() => _incomingError = e),
-    );
-    _outgoingSub = _service.watchOutgoingRequests().listen(
-      (list) => setState(() {
-        _outgoing = list;
-        _outgoingError = null;
-      }),
-      onError: (Object e) => setState(() => _outgoingError = e),
-    );
+    final lookup = connectionsFor(context, service: widget.service);
+    _connections = lookup.provider;
+    _ownsProvider = lookup.owned;
+    _connections.start();
   }
 
   @override
   void dispose() {
-    _incomingSub.cancel();
-    _outgoingSub.cancel();
+    if (_ownsProvider) _connections.dispose();
     super.dispose();
   }
 
-  List<Connection>? _visible(List<Connection>? list) =>
-      list?.where((c) => !_removed.contains(c.id)).toList();
+  String _nameOf(Connection c) => c.otherSummary(_connections.currentUid).name;
 
-  String _nameOf(Connection c) => c.otherSummary(_service.currentUid).name;
-
-  /// Removes the card, runs [action], and shows [done] or puts the card back
-  /// with [failed].
+  /// Runs [action] (the provider takes the card off the list at once and
+  /// puts it back if it fails), then shows [done] or [failed].
   Future<void> _answer(
     Connection c,
-    Future<void> Function(String id) action, {
+    Future<void> Function(Connection c) action, {
     required String done,
     required String failed,
   }) async {
-    setState(() => _removed.add(c.id));
     try {
-      await action(c.id);
+      await action(c);
       _showMessage(done);
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _removed.remove(c.id));
       _showMessage(failed);
     }
   }
 
   void _accept(Connection c) => _answer(
     c,
-    _service.accept,
+    _connections.accept,
     done: 'You and ${_nameOf(c)} are connected. Say hi in Chats!',
     failed: 'Could not accept the request. Try again.',
   );
 
   void _decline(Connection c) => _answer(
     c,
-    _service.decline,
+    _connections.decline,
     done: 'Request from ${_nameOf(c)} declined',
     failed: 'Could not decline the request. Try again.',
   );
 
   void _cancel(Connection c) => _answer(
     c,
-    _service.cancel,
+    _connections.cancel,
     done: 'Request to ${_nameOf(c)} cancelled',
     failed: 'Could not cancel the request. Try again.',
   );
@@ -167,8 +137,16 @@ class _RequestsScreenState extends State<RequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final incoming = _visible(_incoming);
-    final outgoing = _visible(_outgoing);
+    return ListenableBuilder(
+      listenable: _connections,
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
+    final incoming = _connections.incoming;
+    final outgoing = _connections.outgoing;
+    final myUid = _connections.currentUid;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -185,8 +163,9 @@ class _RequestsScreenState extends State<RequestsScreen> {
           children: [
             _RequestList(
               requests: incoming,
-              error: _incomingError,
-              myUid: _service.currentUid,
+              error: _connections.incomingError,
+              onRetry: _connections.refresh,
+              myUid: myUid,
               emptyIcon: Icons.inbox_outlined,
               emptyTitle: 'No new requests',
               emptyText:
@@ -215,8 +194,9 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ),
             _RequestList(
               requests: outgoing,
-              error: _outgoingError,
-              myUid: _service.currentUid,
+              error: _connections.outgoingError,
+              onRetry: _connections.refresh,
+              myUid: myUid,
               emptyIcon: Icons.send_outlined,
               emptyTitle: 'No pending requests',
               emptyText:
@@ -254,6 +234,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
 class _RequestList extends StatelessWidget {
   final List<Connection>? requests;
   final Object? error;
+  final VoidCallback onRetry;
   final String myUid;
   final IconData emptyIcon;
   final String emptyTitle;
@@ -266,6 +247,7 @@ class _RequestList extends StatelessWidget {
   const _RequestList({
     required this.requests,
     required this.error,
+    required this.onRetry,
     required this.myUid,
     required this.emptyIcon,
     required this.emptyTitle,
@@ -280,15 +262,14 @@ class _RequestList extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = requests;
     if (error != null && list == null) {
-      return const _Message(
-        icon: Icons.cloud_off_outlined,
-        title: 'Could not load your requests',
-        text: 'Check your connection and open this tab again.',
+      return ErrorView(
+        message:
+            'Could not load your requests. Check your connection and try '
+            'again.',
+        onRetry: onRetry,
       );
     }
-    if (list == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (list == null) return const LoadingView();
     if (list.isEmpty) {
       return _Message(icon: emptyIcon, title: emptyTitle, text: emptyText);
     }

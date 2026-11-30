@@ -26,8 +26,13 @@ void main() {
     expect(Connection.fromMap(connection.toMap()), connection);
   });
 
-  test('toMap stores both members for array-contains queries', () {
-    expect(connection.toMap()['members'], [them, me]);
+  test('toMap stores both students in users for array-contains queries', () {
+    expect(connection.toMap()['users'], [them, me]);
+  });
+
+  test('idFor sorts the two uids, so both students get the same id', () {
+    expect(Connection.idFor('bob', 'alice'), 'alice_bob');
+    expect(Connection.idFor('alice', 'bob'), 'alice_bob');
   });
 
   test('document id wins over the id field', () {
@@ -55,6 +60,24 @@ void main() {
     );
   });
 
+  test('a confirmed connection is still an open chat', () {
+    final confirmed = connection.copyWith(status: ConnectionStatus.confirmed);
+    expect(confirmed.isConfirmed, isTrue);
+    expect(confirmed.isAccepted, isTrue);
+    expect(confirmed.isEnded, isFalse);
+  });
+
+  test('an ended connection is neither open nor confirmed', () {
+    final ended = connection.copyWith(
+      status: ConnectionStatus.ended,
+      confirmedBy: [them, me],
+    );
+    expect(ended.isEnded, isTrue);
+    expect(ended.isAccepted, isFalse);
+    expect(ended.isConfirmed, isFalse);
+    expect(ended.isPending, isFalse);
+  });
+
   test('missing optional fields get defaults', () {
     final c = Connection.fromMap({'fromUid': 'a', 'toUid': 'b'}, id: 'x');
     expect(c.status, ConnectionStatus.pending);
@@ -67,6 +90,8 @@ void main() {
   test('unknown status falls back to pending', () {
     expect(ConnectionStatus.fromName('weird'), ConnectionStatus.pending);
     expect(ConnectionStatus.fromName('declined'), ConnectionStatus.declined);
+    expect(ConnectionStatus.fromName('confirmed'), ConnectionStatus.confirmed);
+    expect(ConnectionStatus.fromName('ended'), ConnectionStatus.ended);
   });
 
   test('roommate contact round trip', () {
