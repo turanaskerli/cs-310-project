@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:roommate_finder/models/recommendation.dart';
+import 'package:roommate_finder/providers/connections_provider.dart';
 import 'package:roommate_finder/screens/matches/match_detail_screen.dart';
 import 'package:roommate_finder/screens/matches/report_block_screen.dart';
+import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 import 'package:roommate_finder/services/mock/mock_report_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
@@ -45,7 +48,12 @@ void main() {
                 context,
                 MaterialPageRoute(
                   settings: RouteSettings(arguments: argument),
-                  builder: (_) => MatchDetailScreen(service: service),
+                  builder: (_) => ChangeNotifierProvider(
+                    create: (_) => ConnectionsProvider(
+                      service: MockConnectionService(delay: Duration.zero),
+                    ),
+                    child: MatchDetailScreen(service: service),
+                  ),
                 ),
               ),
               child: const Text('open'),
@@ -78,13 +86,33 @@ void main() {
   });
 
   testWidgets('Send request confirms with a message', (tester) async {
+    final match = await tester.runAsync(
+      () async => (await service.watchRecommendations().first).firstWhere(
+        (m) => m.otherUid == 'mock_burak',
+      ),
+    );
+    await openDetail(tester, match);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Request sent to ${match!.otherSummary.name}'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Send request says when there is already a chat', (tester) async {
     final match = await tester.runAsync(firstMatch);
     await openDetail(tester, match);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    expect(find.text('Request sent to Deniz Yılmaz'), findsOneWidget);
+    expect(
+      find.text('You already have a chat with Deniz Yılmaz'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Report or block: blocking hides the match and goes back', (

@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:roommate_finder/models/connection.dart';
+import 'package:roommate_finder/models/recommendation.dart';
+import 'package:roommate_finder/providers/connections_provider.dart';
 import 'package:roommate_finder/screens/matches/matches_screen.dart';
+import 'package:roommate_finder/services/mock/mock_connection_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
 void main() {
   late MockMatchService service;
+  late _Connections connections;
 
-  setUp(() => service = MockMatchService(delay: Duration.zero));
+  setUp(() {
+    service = MockMatchService(delay: Duration.zero);
+    connections = _Connections();
+  });
   tearDown(() => service.dispose());
 
   Future<void> pumpScreen(
@@ -20,16 +29,19 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: MatchesScreen(service: service),
-        routes: {
-          AppRoutes.matchDetail: (context) => Scaffold(
-            body: Text(
-              'Detail for ${ModalRoute.of(context)!.settings.arguments.runtimeType}',
+      ChangeNotifierProvider(
+        create: (_) => ConnectionsProvider(service: connections)..start(),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: MatchesScreen(service: service),
+          routes: {
+            AppRoutes.matchDetail: (context) => Scaffold(
+              body: Text(
+                'Detail for ${ModalRoute.of(context)!.settings.arguments.runtimeType}',
+              ),
             ),
-          ),
-        },
+          },
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -85,6 +97,55 @@ void main() {
     expect(find.text('Detail for Recommendation'), findsOneWidget);
   });
 
+  testWidgets('Request sends the match and confirms', (tester) async {
+    await pumpScreen(tester);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Request').first);
+    await tester.pumpAndSettle();
+
+    expect(connections.sent, ['mock_deniz']);
+    expect(find.text('Request sent to Deniz Yılmaz'), findsOneWidget);
+  });
+
+  testWidgets('a double tap on Request sends one request', (tester) async {
+    await pumpScreen(tester);
+
+    final button = find.widgetWithText(FilledButton, 'Request').first;
+    await tester.tap(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(connections.sent, ['mock_deniz']);
+  });
+
+  testWidgets('says so when they already asked you', (tester) async {
+    connections.fromOther = true;
+    await pumpScreen(tester);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Request').first);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Deniz Yılmaz already sent you a request. Answer it in Requests',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('says so when the request cannot be sent', (tester) async {
+    connections.fails = true;
+    await pumpScreen(tester);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Request').first);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Could not send your request to Deniz Yılmaz'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('empty state when every match is hidden', (tester) async {
     for (final id in [
       'mock_deniz',
@@ -110,4 +171,43 @@ void main() {
 
     expect(find.text('Deniz Yılmaz'), findsOneWidget);
   });
+}
+
+/// Remembers who was sent a request; nobody has an open one yet.
+class _Connections extends MockConnectionService {
+  _Connections() : super(delay: Duration.zero);
+
+  final List<String> sent = [];
+  bool fails = false;
+
+  /// The pair already has a request, sent by the other student.
+  bool fromOther = false;
+
+  @override
+  Stream<List<Connection>> watchIncomingRequests() => Stream.value(const []);
+
+  @override
+  Stream<List<Connection>> watchOutgoingRequests() => Stream.value(const []);
+
+  @override
+  Stream<List<Connection>> watchChats() => Stream.value(const []);
+
+  @override
+  Future<Connection> sendRequest({
+    required String otherUid,
+    required OtherSummary other,
+    int? score,
+  }) async {
+    if (fails) throw Exception('offline');
+    sent.add(otherUid);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    return Connection(
+      id: 'request',
+      fromUid: fromOther ? otherUid : currentUid,
+      toUid: fromOther ? currentUid : otherUid,
+      fromSummary: MockConnectionService.mySummary,
+      toSummary: other,
+      createdAt: DateTime(2026),
+    );
+  }
 }

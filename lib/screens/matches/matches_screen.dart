@@ -9,6 +9,7 @@ import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/matches/match_card.dart';
+import '../../widgets/matches/send_request.dart';
 import '../../widgets/state_views.dart';
 
 /// Matches. Owner: Turan.
@@ -53,9 +54,14 @@ class _MatchesScreenState extends State<MatchesScreen> {
   void _open(Recommendation match) =>
       Navigator.pushNamed(context, AppRoutes.matchDetail, arguments: match);
 
-  void _request(Recommendation match) {
-    // Sending is wired to the connection service in a later step.
-    _showMessage('Request sent to ${match.otherSummary.name}');
+  /// Students whose request is on its way, so a double tap sends one.
+  final Set<String> _sending = {};
+
+  Future<void> _request(Recommendation match) async {
+    if (!_sending.add(match.otherUid)) return;
+    final message = await sendMatchRequest(context, match);
+    _sending.remove(match.otherUid);
+    if (mounted) _showMessage(message);
   }
 
   void _showMessage(String text) {
