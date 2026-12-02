@@ -8,6 +8,19 @@ import 'package:roommate_finder/utils/app_theme.dart';
 
 import '../helpers/test_data.dart';
 
+/// Fails to load the saved answers until [failing] is turned off.
+class _FailingService extends MockQuestionnaireService {
+  bool failing = true;
+
+  _FailingService() : super(bundle: FileAssetBundle(), delay: Duration.zero);
+
+  @override
+  Future<AnswerSet?> getMyAnswers() async {
+    if (failing) throw Exception('offline');
+    return super.getMyAnswers();
+  }
+}
+
 void main() {
   late MockQuestionnaireService service;
 
@@ -175,6 +188,28 @@ void main() {
     );
 
     expect(find.text('Section 1 of 9'), findsOneWidget);
+  });
+
+  testWidgets('a failed load shows Try again, then the questions', (
+    tester,
+  ) async {
+    final failing = _FailingService();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: QuestionnaireScreen(service: failing),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not load the questions'), findsOneWidget);
+
+    failing.failing = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not load the questions'), findsNothing);
+    expect(find.text('Next'), findsOneWidget);
   });
 
   testWidgets('no overflow on a large phone', (tester) async {

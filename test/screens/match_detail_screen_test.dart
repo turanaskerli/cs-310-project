@@ -11,6 +11,19 @@ import 'package:roommate_finder/services/mock/mock_report_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
+/// Fails to load the comparison until [failing] is turned off.
+class _FailingComparisonService extends MockMatchService {
+  bool failing = true;
+
+  _FailingComparisonService() : super(delay: Duration.zero);
+
+  @override
+  Future<List<TraitComparison>> getComparison(String otherUid) async {
+    if (failing) throw Exception('offline');
+    return const [];
+  }
+}
+
 void main() {
   late MockMatchService service;
   late MockReportService reports;
@@ -150,7 +163,35 @@ void main() {
   ) async {
     await openDetail(tester, null);
 
-    expect(find.text('This match is no longer available.'), findsOneWidget);
+    expect(find.text('Match not available'), findsOneWidget);
+  });
+
+  testWidgets('a failed comparison shows Try again, then loads', (
+    tester,
+  ) async {
+    service.dispose();
+    final failing = _FailingComparisonService();
+    service = failing;
+    const match = Recommendation(
+      otherUid: 'x',
+      score: 80,
+      reasons: [],
+      otherSummary: OtherSummary(name: 'Ece Kaya'),
+    );
+    await openDetail(tester, match);
+
+    expect(
+      find.textContaining('Could not load the comparison'),
+      findsOneWidget,
+    );
+
+    failing.failing = false;
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not load the comparison'), findsNothing);
+    expect(find.text('No answers to compare yet.'), findsOneWidget);
   });
 
   testWidgets('no overflow on a large phone', (tester) async {
