@@ -1,5 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
-
 import 'auth_service.dart';
 import 'chat_service.dart';
 import 'connection_service.dart';
@@ -21,8 +19,9 @@ import 'questionnaire_service.dart';
 import 'report_service.dart';
 import 'user_service.dart';
 
-/// The service implementations the screens use. Mocks for now; in Step 3
-/// each owner swaps in the Firebase version here, one line per service.
+/// The service implementations the screens use. Mocks by default, so tests
+/// run without Firebase; `main` swaps in the Firebase versions with
+/// [useFirebase].
 ///
 /// Tests can assign a different implementation before pumping a screen.
 class AppServices {
@@ -52,23 +51,11 @@ class AppServices {
     connections = FirebaseConnectionService();
     chat = FirebaseChatService();
 
-    final mockQuestionnaire = questionnaire;
-    final firebaseQuestionnaire = FirebaseQuestionnaireService();
-    final mockReports = reports;
-    final firebaseReports = FirebaseReportService();
-    final mockMatches = matches;
-    final firebaseMatches = FirebaseMatchService();
-
-    // Answers, matches, reports and blocks belong to a Firebase user. Until every
-    // screen signs in for real, these stay on the mock while nobody is
-    // signed in to Firebase and move to Firestore as soon as someone is.
-    void pick(User? user) {
-      questionnaire = user == null ? mockQuestionnaire : firebaseQuestionnaire;
-      reports = user == null ? mockReports : firebaseReports;
-      matches = user == null ? mockMatches : firebaseMatches;
-    }
-
-    pick(FirebaseAuth.instance.currentUser);
-    FirebaseAuth.instance.authStateChanges().listen(pick);
+    // Answers, matches, reports and blocks belong to a signed-in student.
+    // The sign-in check keeps every screen that uses them behind a sign-in,
+    // so they use Firestore without a mock fallback too.
+    questionnaire = FirebaseQuestionnaireService();
+    matches = FirebaseMatchService();
+    reports = FirebaseReportService();
   }
 }
