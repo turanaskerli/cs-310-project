@@ -5,6 +5,8 @@ import '../services/app_services.dart';
 import '../services/settings_service.dart';
 import 'auth_provider.dart';
 import 'connections_provider.dart';
+import 'matches_provider.dart';
+import 'questionnaire_provider.dart';
 
 /// The app's [MultiProvider]: every app-wide provider is created here, once,
 /// above [MaterialApp], so every screen can read them. Owner: Murad.
@@ -36,6 +38,16 @@ class AppProviders extends StatelessWidget {
         ChangeNotifierProvider<ConnectionsProvider>(
           create: (context) =>
               ConnectionsProvider(auth: context.read<AuthProvider>()),
+        ),
+        // Questionnaire answers and the Matches tab (Package C). Both follow
+        // the signed-in student, so they come after AuthProvider.
+        ChangeNotifierProvider<QuestionnaireProvider>(
+          create: (context) =>
+              QuestionnaireProvider(auth: context.read<AuthProvider>()),
+        ),
+        ChangeNotifierProvider<MatchesProvider>(
+          create: (context) =>
+              MatchesProvider(auth: context.read<AuthProvider>()),
         ),
       ],
       child: child,

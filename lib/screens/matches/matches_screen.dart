@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/recommendation.dart';
 import '../../providers/matches_provider.dart';
@@ -17,28 +18,37 @@ import '../../widgets/state_views.dart';
 /// Screen 11 (tab): suggested roommates as cards, best score first. Swipe a
 /// card or tap ✕ to hide it; tap it to open Match detail.
 class MatchesScreen extends StatefulWidget {
-  /// Used to create a [MatchesProvider] when [provider] is not given.
-  /// Defaults to [AppServices.matches].
+  /// For a screen tested on its own: the screen then creates its own
+  /// [MatchesProvider] around this service instead of using the app-wide one.
   final MatchService? service;
 
-  /// The shared matches state, once it is registered app-wide. Without it,
-  /// the screen creates and disposes its own.
-  final MatchesProvider? provider;
-
-  const MatchesScreen({super.key, this.service, this.provider});
+  const MatchesScreen({super.key, this.service});
 
   @override
   State<MatchesScreen> createState() => _MatchesScreenState();
 }
 
 class _MatchesScreenState extends State<MatchesScreen> {
-  late final MatchesProvider _matches =
-      widget.provider ??
-      MatchesProvider(service: widget.service ?? AppServices.matches);
+  /// The app-wide provider from `AppProviders`, or one of the screen's own
+  /// when [MatchesScreen.service] is given or none is registered.
+  late final MatchesProvider _matches;
+  late final bool _ownsProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    final shared = widget.service == null
+        ? context.read<MatchesProvider?>()
+        : null;
+    _ownsProvider = shared == null;
+    _matches =
+        shared ??
+        MatchesProvider(service: widget.service ?? AppServices.matches);
+  }
 
   @override
   void dispose() {
-    if (widget.provider == null) _matches.dispose();
+    if (_ownsProvider) _matches.dispose();
     super.dispose();
   }
 

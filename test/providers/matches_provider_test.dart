@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/recommendation.dart';
+import 'package:roommate_finder/providers/auth_provider.dart';
 import 'package:roommate_finder/providers/matches_provider.dart';
+import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/services/match_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 
@@ -118,5 +120,35 @@ void main() {
     service.controller.add([_match('a', 90)]);
     await pumpEventQueue();
     expect(provider.matches, hasLength(1));
+  });
+
+  test('waits for a sign-in and starts again for the next student', () async {
+    final authService = MockAuthService(delay: Duration.zero);
+    final auth = AuthProvider(authService);
+    addTearDown(auth.dispose);
+    final service = _ControlledService();
+    final provider = MatchesProvider(service: service, auth: auth);
+    addTearDown(provider.dispose);
+
+    // Nobody is signed in: nothing is loaded.
+    expect(service.listens, 0);
+    expect(provider.isLoading, isFalse);
+    expect(provider.matches, isEmpty);
+
+    await auth.logIn(email: 'a@sabanciuniv.edu', password: 'password123');
+    await pumpEventQueue();
+    expect(service.listens, 1);
+    service.controller.add([_match('b', 90)]);
+    await pumpEventQueue();
+    expect(provider.matches.single.otherUid, 'b');
+
+    await auth.logOut();
+    await pumpEventQueue();
+    expect(provider.matches, isEmpty);
+
+    await auth.logIn(email: 'c@sabanciuniv.edu', password: 'password123');
+    await pumpEventQueue();
+    expect(service.listens, 2);
+    expect(provider.isLoading, isTrue);
   });
 }
