@@ -43,6 +43,7 @@ void main() {
     WidgetTester tester,
     Object? argument, {
     Size size = const Size(360, 640),
+    bool loadConnections = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -62,9 +63,13 @@ void main() {
                 MaterialPageRoute(
                   settings: RouteSettings(arguments: argument),
                   builder: (_) => ChangeNotifierProvider(
-                    create: (_) => ConnectionsProvider(
-                      service: MockConnectionService(delay: Duration.zero),
-                    ),
+                    create: (_) {
+                      final provider = ConnectionsProvider(
+                        service: MockConnectionService(delay: Duration.zero),
+                      );
+                      if (loadConnections) provider.start();
+                      return provider;
+                    },
                     child: MatchDetailScreen(service: service),
                   ),
                 ),
@@ -113,6 +118,29 @@ void main() {
       find.text('Request sent to ${match!.otherSummary.name}'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the button shows a sent request and an open chat', (
+    tester,
+  ) async {
+    final all = await tester.runAsync(
+      () => service.watchRecommendations().first,
+    );
+    final burak = all!.firstWhere((m) => m.otherUid == 'mock_burak');
+    await openDetail(tester, burak, loadConnections: true);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
+    await tester.pumpAndSettle();
+
+    final sent = find.widgetWithText(FilledButton, 'Request sent');
+    expect(sent, findsOneWidget);
+    expect(tester.widget<FilledButton>(sent).onPressed, isNull);
+
+    // Deniz already chats with the student in the mock data.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await openDetail(tester, all.first, loadConnections: true);
+    expect(find.widgetWithText(FilledButton, 'In Chats'), findsOneWidget);
   });
 
   testWidgets('Send request says when there is already a chat', (tester) async {

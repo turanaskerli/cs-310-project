@@ -75,20 +75,6 @@ class _MatchesScreenState extends State<MatchesScreen> {
     if (mounted) _showMessage(message);
   }
 
-  /// What the student already has with [match], from the shared
-  /// requests and chats; none when they are not loaded.
-  MatchRequestState _requestState(
-    ConnectionsProvider? connections,
-    Recommendation match,
-  ) {
-    final c = connections?.connectionWith(match.otherUid);
-    if (c == null) return MatchRequestState.none;
-    if (c.isAccepted) return MatchRequestState.chatting;
-    return c.fromUid == match.otherUid
-        ? MatchRequestState.received
-        : MatchRequestState.sent;
-  }
-
   void _showMessage(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -152,7 +138,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
                   onOpen: () => _open(match),
                   onHide: () => _hide(match),
                   onRequest: () => _request(match),
-                  requestState: _requestState(connections, match),
+                  requestState: matchRequestState(connections, match.otherUid),
                 ),
               );
             },
