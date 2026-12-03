@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/recommendation.dart';
 import '../../providers/connections_provider.dart';
+import 'match_card.dart';
 
 /// Sends [match] a roommate request and returns the message to show. Used by
 /// the Request button on Matches and Send request on Match detail.
@@ -32,4 +33,18 @@ Future<String> sendMatchRequest(
   } catch (_) {
     return 'Could not send your request to $name';
   }
+}
+
+/// What the student already has with [otherUid], from the shared requests
+/// and chats; none when there is no [connections] or nothing is open.
+MatchRequestState matchRequestState(
+  ConnectionsProvider? connections,
+  String otherUid,
+) {
+  final c = connections?.connectionWith(otherUid);
+  if (c == null) return MatchRequestState.none;
+  if (c.isAccepted) return MatchRequestState.chatting;
+  return c.fromUid == otherUid
+      ? MatchRequestState.received
+      : MatchRequestState.sent;
 }

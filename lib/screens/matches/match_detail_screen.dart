@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/recommendation.dart';
+import '../../providers/connections_provider.dart';
 import '../../providers/matches_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/match_service.dart';
@@ -191,9 +192,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  FilledButton(
+                  _RequestButton(
+                    state: matchRequestState(
+                      context.watch<ConnectionsProvider?>(),
+                      match.otherUid,
+                    ),
                     onPressed: _sending || _blocking ? null : _sendRequest,
-                    child: const Text('Send request'),
                   ),
                   TextButton(
                     style: TextButton.styleFrom(
@@ -208,6 +212,30 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Send request, or what the student already has with this match: a sent
+/// request (disabled), one to answer, or a chat.
+class _RequestButton extends StatelessWidget {
+  final MatchRequestState state;
+  final VoidCallback? onPressed;
+
+  const _RequestButton({required this.state, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    if (state == MatchRequestState.none) {
+      return FilledButton(
+        onPressed: onPressed,
+        child: const Text('Send request'),
+      );
+    }
+    return FilledButton.tonal(
+      // Tapping still says what is there and where.
+      onPressed: state == MatchRequestState.sent ? null : onPressed,
+      child: Text(state.label),
     );
   }
 }
