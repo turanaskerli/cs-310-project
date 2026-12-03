@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/recommendation.dart';
+import '../../providers/matches_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/match_service.dart';
 import '../../utils/app_colors.dart';
@@ -9,6 +11,7 @@ import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/matches/match_card.dart';
 import '../../widgets/matches/send_request.dart';
+import '../../widgets/state_views.dart';
 import 'report_block_screen.dart';
 
 /// Match detail. Owner: Turan.
@@ -16,8 +19,13 @@ import 'report_block_screen.dart';
 /// Screen 15: the full profile of one match with the reasons for the score
 /// and side-by-side trait bars, plus Send request and Report or block.
 /// Opened from Matches with the [Recommendation] as the route argument.
+///
+/// It uses the app-wide [MatchesProvider], so blocking someone here also
+/// hides their card on Matches at once.
 class MatchDetailScreen extends StatefulWidget {
-  /// Defaults to [AppServices.matches].
+  /// For a screen tested on its own: used instead of the app-wide
+  /// [MatchesProvider]. Defaults to [AppServices.matches] when neither is
+  /// there.
   final MatchService? service;
 
   const MatchDetailScreen({super.key, this.service});
@@ -27,10 +35,20 @@ class MatchDetailScreen extends StatefulWidget {
 }
 
 class _MatchDetailScreenState extends State<MatchDetailScreen> {
-  late final MatchService _service = widget.service ?? AppServices.matches;
+  /// The app-wide matches state, when the screen runs inside the app.
+  MatchesProvider? _matches;
+  late MatchService _service;
   Recommendation? _match;
   Future<List<TraitComparison>>? _comparison;
   bool _sending = false;
+  bool _blocking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _matches = widget.service == null ? context.read<MatchesProvider?>() : null;
+    _service = widget.service ?? _matches?.service ?? AppServices.matches;
+  }
 
   @override
   void didChangeDependencies() {
@@ -45,6 +63,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
           : _service.getComparison(args.otherUid);
     }
   }
+
+  /// Loads the comparison again after it failed.
+  void _retryComparison() => setState(() {
+    _comparison = _service.getComparison(_match!.otherUid);
+  });
 
   void _showMessage(String text) {
     ScaffoldMessenger.of(context)
@@ -70,7 +93,20 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       arguments: match,
     );
     if (result is! ReportBlockResult || !result.isBlocked || !mounted) return;
-    await _service.dismiss(match.otherUid);
+    setState(() => _blocking = true);
+    try {
+      // Through the provider when there is one, so the card leaves Matches
+      // at once.
+      final matches = _matches;
+      if (matches != null) {
+        await matches.dismiss(match.otherUid);
+      } else {
+        await _service.dismiss(match.otherUid);
+      }
+    } catch (_) {
+      // The block itself is saved, and blocked students are left out of
+      // matches, so the card still goes away once the list updates.
+    }
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
@@ -87,15 +123,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     if (match == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(AppSpacing.xl),
-            child: Text(
-              'This match is no longer available.',
-              style: AppTextStyles.body,
-              textAlign: TextAlign.center,
-            ),
-          ),
+        body: EmptyView(
+          icon: Icons.person_off_outlined,
+          title: 'Match not available',
+          message:
+              'This student is no longer in your matches. Go back to see '
+              'your current matches.',
+          actionLabel: 'Back to Matches',
+          onAction: () => Navigator.maybePop(context),
         ),
       );
     }
@@ -121,6 +156,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   _Section(
                     title: 'Why you match',
                     children: [
+                      if (match.reasons.isEmpty)
+                        const Text(
+                          'Your answers are similar overall.',
+                          style: AppTextStyles.bodySmall,
+                        ),
                       for (final reason in match.reasons)
                         Padding(
                           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
@@ -134,6 +174,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     builder: (context, snapshot) => _Comparison(
                       otherName: s.name.split(' ').first,
                       traits: snapshot.data,
+                      failed: snapshot.hasError,
+                      onRetry: _retryComparison,
                     ),
                   ),
                 ],
@@ -150,14 +192,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   FilledButton(
-                    onPressed: _sending ? null : _sendRequest,
+                    onPressed: _sending || _blocking ? null : _sendRequest,
                     child: const Text('Send request'),
                   ),
                   TextButton(
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.error,
                     ),
-                    onPressed: _openReport,
+                    onPressed: _blocking ? null : _openReport,
                     child: const Text('Report or block'),
                   ),
                 ],
@@ -246,9 +288,20 @@ class _Section extends StatelessWidget {
 /// scale the matching engine uses.
 class _Comparison extends StatelessWidget {
   final String otherName;
+
+  /// Null while loading.
   final List<TraitComparison>? traits;
 
-  const _Comparison({required this.otherName, required this.traits});
+  /// Loading the comparison failed; [onRetry] tries again.
+  final bool failed;
+  final VoidCallback onRetry;
+
+  const _Comparison({
+    required this.otherName,
+    required this.traits,
+    required this.failed,
+    required this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -264,8 +317,28 @@ class _Comparison extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-        if (traits == null)
+        if (failed) ...[
+          const Text(
+            'Could not load the comparison. Check your connection and try '
+            'again.',
+            style: AppTextStyles.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Center(
+            child: OutlinedButton(
+              onPressed: onRetry,
+              child: const Text('Try again'),
+            ),
+          ),
+        ] else if (traits == null)
           const Center(child: CircularProgressIndicator())
+        else if (traits.isEmpty)
+          const Text(
+            'No answers to compare yet.',
+            style: AppTextStyles.bodySmall,
+            textAlign: TextAlign.center,
+          )
         else
           for (final t in traits) ...[
             Text(t.label, style: AppTextStyles.caption),

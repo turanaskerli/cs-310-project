@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/recommendation.dart';
+import 'package:roommate_finder/providers/auth_provider.dart';
 import 'package:roommate_finder/providers/matches_provider.dart';
+import 'package:roommate_finder/services/mock/mock_auth_service.dart';
 import 'package:roommate_finder/services/match_service.dart';
 import 'package:roommate_finder/services/mock/mock_match_service.dart';
 
@@ -100,23 +102,101 @@ void main() {
     expect(provider.matches.map((m) => m.otherUid), ['a', 'b']);
   });
 
-  test('an error is shown and refresh listens again', () async {
+  test('a first error retries once by itself', () async {
     final service = _ControlledService();
-    final provider = MatchesProvider(service: service);
+    final provider = MatchesProvider(
+      service: service,
+      retryDelay: Duration.zero,
+    );
     addTearDown(provider.dispose);
 
-    service.controller.addError(Exception('offline'));
+    service.controller.addError(Exception('permission-denied'));
     await pumpEventQueue();
-    expect(provider.error, isNotNull);
-    expect(provider.isLoading, isFalse);
-
-    provider.refresh();
-    expect(provider.isLoading, isTrue);
     expect(provider.error, isNull);
+    expect(provider.isLoading, isTrue);
     expect(service.listens, 2);
 
     service.controller.add([_match('a', 90)]);
     await pumpEventQueue();
+    expect(provider.isLoading, isFalse);
     expect(provider.matches, hasLength(1));
+  });
+
+  test('an error after the retry is shown and refresh listens again', () async {
+    final service = _ControlledService();
+    final provider = MatchesProvider(
+      service: service,
+      retryDelay: Duration.zero,
+    );
+    addTearDown(provider.dispose);
+
+    service.controller.addError(Exception('offline'));
+    await pumpEventQueue();
+    service.controller.addError(Exception('offline'));
+    await pumpEventQueue();
+    expect(provider.error, isNotNull);
+    expect(provider.isLoading, isFalse);
+    expect(service.listens, 2);
+
+    provider.refresh();
+    expect(provider.isLoading, isTrue);
+    expect(provider.error, isNull);
+    expect(service.listens, 3);
+
+    service.controller.add([_match('a', 90)]);
+    await pumpEventQueue();
+    expect(provider.matches, hasLength(1));
+  });
+
+  test('waits until the email is verified before loading', () async {
+    final authService = MockAuthService(delay: Duration.zero);
+    final auth = AuthProvider(authService);
+    addTearDown(auth.dispose);
+    final service = _ControlledService();
+    final provider = MatchesProvider(service: service, auth: auth);
+    addTearDown(provider.dispose);
+
+    await auth.signUp(email: 'a@sabanciuniv.edu', password: 'password123');
+    await pumpEventQueue();
+    // Signed in, but the rules refuse an unverified email: nothing loads.
+    expect(service.listens, 0);
+
+    await auth.reloadAndCheckVerified();
+    await pumpEventQueue();
+    expect(service.listens, 1);
+    expect(provider.isLoading, isTrue);
+    service.controller.add([_match('b', 90)]);
+    await pumpEventQueue();
+    expect(provider.matches.single.otherUid, 'b');
+  });
+
+  test('waits for a sign-in and starts again for the next student', () async {
+    final authService = MockAuthService(delay: Duration.zero);
+    final auth = AuthProvider(authService);
+    addTearDown(auth.dispose);
+    final service = _ControlledService();
+    final provider = MatchesProvider(service: service, auth: auth);
+    addTearDown(provider.dispose);
+
+    // Nobody is signed in: nothing is loaded.
+    expect(service.listens, 0);
+    expect(provider.isLoading, isFalse);
+    expect(provider.matches, isEmpty);
+
+    await auth.logIn(email: 'a@sabanciuniv.edu', password: 'password123');
+    await pumpEventQueue();
+    expect(service.listens, 1);
+    service.controller.add([_match('b', 90)]);
+    await pumpEventQueue();
+    expect(provider.matches.single.otherUid, 'b');
+
+    await auth.logOut();
+    await pumpEventQueue();
+    expect(provider.matches, isEmpty);
+
+    await auth.logIn(email: 'c@sabanciuniv.edu', password: 'password123');
+    await pumpEventQueue();
+    expect(service.listens, 2);
+    expect(provider.isLoading, isTrue);
   });
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/question.dart';
+import '../../providers/questionnaire_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/questionnaire_service.dart';
 import '../../utils/app_routes.dart';
@@ -8,6 +10,7 @@ import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/questionnaire/question_card.dart';
 import '../../widgets/questionnaire/section_progress.dart';
+import '../../widgets/state_views.dart';
 
 /// Questionnaire. Owner: Turan.
 ///
@@ -19,7 +22,8 @@ import '../../widgets/questionnaire/section_progress.dart';
 /// goes to the background and when the screen closes. A draft reopens on the
 /// first page that is not finished yet.
 class QuestionnaireScreen extends StatefulWidget {
-  /// Defaults to [AppServices.questionnaire].
+  /// For a screen tested on its own: used instead of the app-wide
+  /// [QuestionnaireProvider].
   final QuestionnaireService? service;
 
   const QuestionnaireScreen({super.key, this.service});
@@ -32,8 +36,10 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
     with WidgetsBindingObserver {
   static const _dealbreakersSection = 'dealbreakers';
 
-  late final QuestionnaireService _service =
-      widget.service ?? AppServices.questionnaire;
+  /// The app-wide questionnaire state from `AppProviders`, or one of the
+  /// screen's own when [QuestionnaireScreen.service] is given or none is registered.
+  late final QuestionnaireProvider _questionnaire;
+  late final bool _ownsProvider;
 
   List<QuestionSection>? _sections;
 
@@ -50,6 +56,15 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
   @override
   void initState() {
     super.initState();
+    final shared = widget.service == null
+        ? context.read<QuestionnaireProvider?>()
+        : null;
+    _ownsProvider = shared == null;
+    _questionnaire =
+        shared ??
+        QuestionnaireProvider(
+          service: widget.service ?? AppServices.questionnaire,
+        );
     WidgetsBinding.instance.addObserver(this);
     _load();
   }
@@ -66,32 +81,35 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _autosave();
+    if (_ownsProvider) _questionnaire.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     setState(() => _loadError = null);
-    try {
-      final sections = await _service.getQuestions();
-      final saved = await _service.getMyAnswers();
-      if (!mounted) return;
-      setState(() {
-        _totalSections = sections.length;
-        _sections = sections
-            .where((s) => s.id != _dealbreakersSection)
-            .toList();
-        if (saved != null) _answers.addAll(saved.answers);
-        if (saved != null && saved.isDraft) {
-          // Continue where the student stopped.
-          final firstUnfinished = _sections!.indexWhere(
-            (s) => !_isPageComplete(s),
-          );
-          if (firstUnfinished > 0) _page = firstUnfinished;
-        }
-      });
-    } catch (e) {
-      if (mounted) setState(() => _loadError = e);
+    await _questionnaire.load();
+    if (!mounted) return;
+    final sections = _questionnaire.sections;
+    final saved = _questionnaire.answers;
+    final error = _questionnaire.error;
+    if (error != null || sections == null) {
+      setState(
+        () => _loadError = error ?? StateError('The questions did not load.'),
+      );
+      return;
     }
+    setState(() {
+      _totalSections = sections.length;
+      _sections = sections.where((s) => s.id != _dealbreakersSection).toList();
+      if (saved != null) _answers.addAll(saved.answers);
+      if (saved != null && saved.isDraft) {
+        // Continue where the student stopped.
+        final firstUnfinished = _sections!.indexWhere(
+          (s) => !_isPageComplete(s),
+        );
+        if (firstUnfinished > 0) _page = firstUnfinished;
+      }
+    });
   }
 
   bool _isPageComplete(QuestionSection section) => section.questions
@@ -108,7 +126,7 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
   void _autosave() {
     if (!_unsaved || _sections == null) return;
     _unsaved = false;
-    _service.saveDraft(Map.of(_answers)).catchError((Object _) {
+    _questionnaire.saveDraft(Map.of(_answers)).catchError((Object _) {
       _unsaved = true;
     });
   }
@@ -117,7 +135,7 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
     setState(() => _saving = true);
     try {
       _unsaved = false;
-      await _service.saveDraft(Map.of(_answers));
+      await _questionnaire.saveDraft(Map.of(_answers));
       if (mounted && showMessage) _showMessage('Draft saved');
     } catch (_) {
       _unsaved = true;
@@ -152,14 +170,27 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
   @override
   Widget build(BuildContext context) {
     final sections = _sections;
-    if (sections == null) {
+    if (sections == null || sections.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Questionnaire')),
-        body: Center(
-          child: _loadError == null
-              ? const CircularProgressIndicator()
-              : _LoadError(onRetry: _load),
-        ),
+        body: _loadError != null
+            ? ErrorView(
+                message:
+                    'Could not load the questions. Check your connection '
+                    'and try again.',
+                onRetry: _load,
+              )
+            : sections == null
+            ? const LoadingView(message: 'Loading the questions...')
+            : EmptyView(
+                icon: Icons.quiz_outlined,
+                title: 'No questions yet',
+                message:
+                    'The questionnaire is not available right now. Try '
+                    'again later.',
+                actionLabel: 'Try again',
+                onAction: _load,
+              ),
       );
     }
 
@@ -248,31 +279,6 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen>
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _LoadError extends StatelessWidget {
-  final VoidCallback onRetry;
-
-  const _LoadError({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.screenPadding),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Could not load the questions.',
-            style: AppTextStyles.body,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
-        ],
       ),
     );
   }

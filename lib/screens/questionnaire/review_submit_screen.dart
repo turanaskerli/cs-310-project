@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/answer_set.dart';
 import '../../models/question.dart';
+import '../../providers/questionnaire_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/questionnaire_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
+import '../../widgets/state_views.dart';
 
 /// Review and submit. Owner: Arda.
 ///
@@ -15,7 +18,8 @@ import '../../utils/app_text_styles.dart';
 /// Submit asks for confirmation, saves the final answers (which starts
 /// matching) and opens the main tabs on Matches.
 class ReviewSubmitScreen extends StatefulWidget {
-  /// Defaults to [AppServices.questionnaire].
+  /// For a screen tested on its own: used instead of the app-wide
+  /// [QuestionnaireProvider].
   final QuestionnaireService? service;
 
   const ReviewSubmitScreen({super.key, this.service});
@@ -27,8 +31,10 @@ class ReviewSubmitScreen extends StatefulWidget {
 class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
   static const _dealbreakersSection = 'dealbreakers';
 
-  late final QuestionnaireService _service =
-      widget.service ?? AppServices.questionnaire;
+  /// The app-wide questionnaire state from `AppProviders`, or one of the
+  /// screen's own when [ReviewSubmitScreen.service] is given or none is registered.
+  late final QuestionnaireProvider _questionnaire;
+  late final bool _ownsProvider;
 
   List<QuestionSection>? _sections;
   AnswerSet _answers = const AnswerSet();
@@ -38,22 +44,41 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
   @override
   void initState() {
     super.initState();
+    final shared = widget.service == null
+        ? context.read<QuestionnaireProvider?>()
+        : null;
+    _ownsProvider = shared == null;
+    _questionnaire =
+        shared ??
+        QuestionnaireProvider(
+          service: widget.service ?? AppServices.questionnaire,
+        );
     _load();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsProvider) _questionnaire.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     setState(() => _loadError = null);
-    try {
-      final sections = await _service.getQuestions();
-      final saved = await _service.getMyAnswers();
-      if (!mounted) return;
-      setState(() {
-        _sections = sections;
-        _answers = saved ?? const AnswerSet();
-      });
-    } catch (e) {
-      if (mounted) setState(() => _loadError = e);
+    await _questionnaire.load();
+    if (!mounted) return;
+    final sections = _questionnaire.sections;
+    final saved = _questionnaire.answers;
+    final error = _questionnaire.error;
+    if (error != null || sections == null) {
+      setState(
+        () => _loadError = error ?? StateError('The questions did not load.'),
+      );
+      return;
     }
+    setState(() {
+      _sections = sections;
+      _answers = saved ?? const AnswerSet();
+    });
   }
 
   Iterable<Question> get _allQuestions => _sections!.expand((s) => s.questions);
@@ -100,7 +125,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
 
     setState(() => _submitting = true);
     try {
-      await _service.saveAnswers(
+      await _questionnaire.submit(
         Map.of(_answers.answers),
         List.of(_answers.dealbreakers),
       );
@@ -122,30 +147,27 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
   @override
   Widget build(BuildContext context) {
     final sections = _sections;
-    if (sections == null) {
+    if (sections == null || sections.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Review answers')),
-        body: Center(
-          child: _loadError == null
-              ? const CircularProgressIndicator()
-              : Padding(
-                  padding: const EdgeInsets.all(AppSpacing.screenPadding),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Could not load your answers.',
-                        style: AppTextStyles.body,
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      OutlinedButton(
-                        onPressed: _load,
-                        child: const Text('Try again'),
-                      ),
-                    ],
-                  ),
-                ),
-        ),
+        body: _loadError != null
+            ? ErrorView(
+                message:
+                    'Could not load your answers. Check your connection and '
+                    'try again.',
+                onRetry: _load,
+              )
+            : sections == null
+            ? const LoadingView(message: 'Loading your answers...')
+            : EmptyView(
+                icon: Icons.quiz_outlined,
+                title: 'Nothing to review yet',
+                message:
+                    'The questionnaire is not available right now. Try '
+                    'again later.',
+                actionLabel: 'Try again',
+                onAction: _load,
+              ),
       );
     }
 
