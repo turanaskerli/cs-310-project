@@ -86,7 +86,8 @@ function student(i, sex, name) {
   const uid = `demo_${sex}_${String(i + 1).padStart(2, '0')}`;
   const summary = {
     name,
-    photoUrl: `https://i.pravatar.cc/300?u=${uid}`,
+    // randomuser.me portraits are sorted by sex, so each photo fits.
+    photoUrl: `https://randomuser.me/api/portraits/${sex === 'female' ? 'women' : 'men'}/${i % 100}.jpg`,
     program: PROGRAMS[Math.floor(random() * PROGRAMS.length)],
     year: 1 + Math.floor(random() * 2),
   };
