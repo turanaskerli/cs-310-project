@@ -107,6 +107,48 @@ void main() {
     expect(find.text('Request sent to Deniz Yılmaz'), findsOneWidget);
   });
 
+  testWidgets('cards show requests and chats the student already has', (
+    tester,
+  ) async {
+    // Tall enough that every card is built.
+    tester.view.physicalSize = const Size(430, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final real = MockConnectionService(delay: Duration.zero);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ConnectionsProvider(service: real)..start(),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: MatchesScreen(service: service),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The mock data: I chat with Deniz, asked Mehmet, and Elif asked me.
+    Finder buttonIn(String name, String label) => find.descendant(
+      of: find.ancestor(of: find.text(name), matching: find.byType(Card)),
+      matching: find.widgetWithText(FilledButton, label),
+    );
+    expect(buttonIn('Deniz Yılmaz', 'In Chats'), findsOneWidget);
+    expect(buttonIn('Mehmet Demir', 'Request sent'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(buttonIn('Mehmet Demir', 'Request sent'))
+          .onPressed,
+      isNull,
+    );
+    expect(buttonIn('Elif Kaya', 'Answer request'), findsOneWidget);
+
+    final emre = buttonIn('Emre Çelik', 'Request');
+    expect(emre, findsOneWidget);
+    await tester.tap(emre);
+    await tester.pumpAndSettle();
+
+    expect(buttonIn('Emre Çelik', 'Request sent'), findsOneWidget);
+  });
+
   testWidgets('a double tap on Request sends one request', (tester) async {
     await pumpScreen(tester);
 

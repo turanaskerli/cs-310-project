@@ -13,12 +13,17 @@ class MatchCard extends StatelessWidget {
   final VoidCallback onHide;
   final VoidCallback onRequest;
 
+  /// What the student already has with this match, so the button says so
+  /// instead of offering another request.
+  final MatchRequestState requestState;
+
   const MatchCard({
     super.key,
     required this.match,
     required this.onOpen,
     required this.onHide,
     required this.onRequest,
+    this.requestState = MatchRequestState.none,
   });
 
   @override
@@ -87,10 +92,18 @@ class MatchCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: FilledButton(
-                      onPressed: onRequest,
-                      child: const Text('Request'),
-                    ),
+                    child: requestState == MatchRequestState.none
+                        ? FilledButton(
+                            onPressed: onRequest,
+                            child: const Text('Request'),
+                          )
+                        : FilledButton.tonal(
+                            // Tapping still says what is there and where.
+                            onPressed: requestState == MatchRequestState.sent
+                                ? null
+                                : onRequest,
+                            child: Text(requestState.label),
+                          ),
                   ),
                 ],
               ),
@@ -100,6 +113,23 @@ class MatchCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The request or chat a student already has with a match.
+enum MatchRequestState {
+  none('Request'),
+
+  /// I sent a request that is still pending.
+  sent('Request sent'),
+
+  /// They sent me a request I have not answered.
+  received('Answer request'),
+
+  /// We are already chatting.
+  chatting('In Chats');
+
+  final String label;
+  const MatchRequestState(this.label);
 }
 
 /// Round profile photo loaded from the network, with initials as a fallback
