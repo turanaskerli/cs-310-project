@@ -115,6 +115,22 @@ void main() {
     });
   });
 
+  test('authStateChanges reports log in and log out', () async {
+    final auth = MockFirebaseAuth(mockUser: student());
+    final service = FirebaseAuthService(auth: auth);
+    final seen = <String?>[];
+    final subscription = service.authStateChanges().listen(
+      (user) => seen.add(user?.uid),
+    );
+
+    await service.logIn(email: email, password: password);
+    await service.logOut();
+    await pumpEventQueue();
+
+    expect(seen, containsAllInOrder(['u1', null]));
+    await subscription.cancel();
+  });
+
   group('verification', () {
     test('reloadAndCheckVerified is true for a verified account', () async {
       final service = FirebaseAuthService(
