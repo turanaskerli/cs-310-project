@@ -1,6 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roommate_finder/models/blocked_student.dart';
 import 'package:roommate_finder/models/report.dart';
 import 'package:roommate_finder/services/firebase/firebase_report_service.dart';
 
@@ -114,6 +115,26 @@ void main() {
 
       final connection = await db.collection('connections').doc(id).get();
       expect(connection.data()!['status'], 'declined');
+    });
+
+    test('watchBlockedStudents adds names and photos, sorted', () async {
+      await db.collection('users').doc('zzz').set({
+        'fullName': 'Zeynep T.',
+        'photoUrl': 'https://example.com/z.jpg',
+      });
+      await db.collection('users').doc('bbb').set({'fullName': 'Ayşe K.'});
+      await service.block('zzz');
+      await service.block('bbb');
+      await service.block('gone'); // deleted account: no profile
+
+      final students = await service.watchBlockedStudents().first;
+
+      expect(students.map((s) => s.name), [
+        'Ayşe K.',
+        BlockedStudent.unknownName,
+        'Zeynep T.',
+      ]);
+      expect(students.last.photoUrl, 'https://example.com/z.jpg');
     });
 
     test('cannot block yourself', () {
