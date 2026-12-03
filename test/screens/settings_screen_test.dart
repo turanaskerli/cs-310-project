@@ -1,10 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roommate_finder/models/blocked_student.dart';
 import 'package:roommate_finder/screens/settings/settings_screen.dart';
+import 'package:roommate_finder/services/app_services.dart';
+import 'package:roommate_finder/services/mock/mock_report_service.dart';
 import 'package:roommate_finder/utils/app_routes.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
 void main() {
+  late MockReportService reports;
+
+  // One student is already blocked, as if blocked earlier from a chat.
+  setUp(() {
+    reports = MockReportService(
+      delay: Duration.zero,
+      alreadyBlocked: const [
+        BlockedStudent(
+          uid: 'mock_emre',
+          name: 'Emre Çelik',
+          photoUrl: 'https://i.pravatar.cc/300?img=52',
+        ),
+      ],
+    );
+    AppServices.reports = reports;
+  });
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     Size size = const Size(360, 640),
@@ -74,6 +94,23 @@ void main() {
     await tester.tapAt(const Offset(180, 20));
     await tester.pumpAndSettle();
     expect(find.text('Nobody blocked'), findsOneWidget);
+    // Unblocking really reached the blocks service.
+    expect(await reports.watchBlocked().first, isEmpty);
+  });
+
+  testWidgets('a student blocked elsewhere appears in the list', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    expect(find.text('1 student'), findsOneWidget);
+
+    // Blocking runs on the test's fake clock, so pump while it finishes.
+    final blocking = reports.block('someone_new');
+    await tester.pumpAndSettle();
+    await blocking;
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 students'), findsOneWidget);
   });
 
   testWidgets('Log out asks first, then returns to Welcome', (tester) async {
