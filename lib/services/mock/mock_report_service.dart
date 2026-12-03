@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../models/blocked_student.dart';
 import '../../models/report.dart';
 import '../report_service.dart';
 
@@ -17,10 +18,19 @@ class MockReportService implements ReportService {
   final Set<String> _blocked = {};
   int _nextId = 1;
 
+  /// Names and photos for blocked uids, like the `users` profiles.
+  final Map<String, BlockedStudent> _students;
+
+  /// [alreadyBlocked] starts the list with these students blocked, e.g. to
+  /// test Unblock in Settings.
   MockReportService({
     this.delay = const Duration(milliseconds: 300),
     DateTime Function()? clock,
-  }) : _now = clock ?? DateTime.now;
+    List<BlockedStudent> alreadyBlocked = const [],
+  }) : _now = clock ?? DateTime.now,
+       _students = {for (final s in alreadyBlocked) s.uid: s} {
+    _blocked.addAll(_students.keys);
+  }
 
   /// Every report sent so far, oldest first.
   List<Report> get reports => List.unmodifiable(_reports);
@@ -68,6 +78,17 @@ class MockReportService implements ReportService {
     yield Set.unmodifiable(_blocked);
     yield* _changes.stream;
   }
+
+  @override
+  Stream<List<BlockedStudent>> watchBlockedStudents() =>
+      watchBlocked().map((uids) {
+        final students = [
+          for (final uid in uids)
+            _students[uid] ??
+                BlockedStudent(uid: uid, name: BlockedStudent.unknownName),
+        ]..sort((a, b) => a.name.compareTo(b.name));
+        return students;
+      });
 
   /// Closes the change stream. Call when the service is no longer used.
   void dispose() => _changes.close();

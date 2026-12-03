@@ -1,3 +1,4 @@
+import '../models/blocked_student.dart';
 import '../models/report.dart';
 
 /// Reporting and blocking other students.
@@ -23,4 +24,8 @@ abstract class ReportService {
 
   /// The uids the user has blocked. Emits again whenever the set changes.
   Stream<Set<String>> watchBlocked();
+
+  /// The blocked students with their name and photo, sorted by name, for the
+  /// Blocked users list in Settings. Emits again whenever the set changes.
+  Stream<List<BlockedStudent>> watchBlockedStudents();
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../models/blocked_student.dart';
 import '../../services/app_services.dart';
 import '../../services/auth_service.dart';
 import '../../utils/app_colors.dart';
@@ -22,27 +25,40 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-/// A student the user blocked from Match detail or a chat.
-class BlockedUser {
-  final String uid;
-  final String name;
-  final String? photoUrl;
-
-  const BlockedUser({required this.uid, required this.name, this.photoUrl});
-}
-
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _hideProfile = false;
   bool _notifyRequests = true;
   bool _notifyMessages = true;
 
-  final List<BlockedUser> _blocked = [
-    const BlockedUser(
-      uid: 'mock_emre',
-      name: 'Emre Çelik',
-      photoUrl: 'https://i.pravatar.cc/300?img=52',
-    ),
-  ];
+  /// The students the user really blocked (`blocks/{uid}`, Package B);
+  /// null while loading. Updates live, e.g. after blocking from a chat.
+  List<BlockedStudent>? _blocked;
+  bool _blockedFailed = false;
+  StreamSubscription<List<BlockedStudent>>? _blockedSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _blockedSubscription = AppServices.reports.watchBlockedStudents().listen(
+      (students) {
+        if (mounted) {
+          setState(() {
+            _blocked = students;
+            _blockedFailed = false;
+          });
+        }
+      },
+      onError: (Object _) {
+        if (mounted) setState(() => _blockedFailed = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _blockedSubscription?.cancel();
+    super.dispose();
+  }
 
   void _showMessage(String text) {
     ScaffoldMessenger.of(context)
@@ -60,18 +76,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _openBlocked() async {
+    final blocked = _blocked;
+    if (blocked == null) return; // still loading
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => _BlockedUsersSheet(
-        blocked: _blocked,
-        onUnblock: (user) {
-          setState(() => _blocked.remove(user));
-          _showMessage('${user.name} is unblocked');
-        },
-      ),
+      builder: (context) =>
+          _BlockedUsersSheet(blocked: blocked, onUnblock: _unblock),
     );
+  }
+
+  Future<void> _unblock(BlockedStudent student) async {
+    try {
+      await AppServices.reports.unblock(student.uid);
+      _showMessage('${student.name} is unblocked');
+    } catch (_) {
+      _showMessage('Could not unblock ${student.name}. Please try again.');
+    }
+  }
+
+  String get _blockedSummary {
+    final blocked = _blocked;
+    if (_blockedFailed) return 'Could not load';
+    if (blocked == null) return 'Loading…';
+    if (blocked.isEmpty) return 'Nobody blocked';
+    return blocked.length == 1 ? '1 student' : '${blocked.length} students';
   }
 
   Future<void> _logOut() async {
@@ -154,13 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.block),
             title: const Text('Blocked users'),
-            subtitle: Text(
-              _blocked.isEmpty
-                  ? 'Nobody blocked'
-                  : _blocked.length == 1
-                  ? '1 student'
-                  : '${_blocked.length} students',
-            ),
+            subtitle: Text(_blockedSummary),
             trailing: const Icon(Icons.chevron_right),
             onTap: _openBlocked,
           ),
@@ -232,8 +256,8 @@ class _Header extends StatelessWidget {
 /// Lists blocked students with Unblock. Keeps its own copy of the list so a
 /// row disappears as soon as it is unblocked.
 class _BlockedUsersSheet extends StatefulWidget {
-  final List<BlockedUser> blocked;
-  final ValueChanged<BlockedUser> onUnblock;
+  final List<BlockedStudent> blocked;
+  final ValueChanged<BlockedStudent> onUnblock;
 
   const _BlockedUsersSheet({required this.blocked, required this.onUnblock});
 
@@ -242,7 +266,7 @@ class _BlockedUsersSheet extends StatefulWidget {
 }
 
 class _BlockedUsersSheetState extends State<_BlockedUsersSheet> {
-  late final List<BlockedUser> _list = List.of(widget.blocked);
+  late final List<BlockedStudent> _list = List.of(widget.blocked);
 
   @override
   Widget build(BuildContext context) {

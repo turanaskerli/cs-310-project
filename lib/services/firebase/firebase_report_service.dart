@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../models/blocked_student.dart';
 import '../../models/report.dart';
 import '../report_service.dart';
 
@@ -19,6 +20,7 @@ class FirebaseReportService implements ReportService {
   static const reportsCollection = 'reports';
   static const blocksCollection = 'blocks';
   static const connectionsCollection = 'connections';
+  static const usersCollection = 'users';
 
   /// Same limit as the security rules.
   static const maxDetailsLength = 500;
@@ -125,6 +127,31 @@ class FirebaseReportService implements ReportService {
     final uids = s.data()?['uids'];
     return uids is List ? uids.whereType<String>().toSet() : <String>{};
   });
+
+  /// Each blocked uid with the name and photo from its public profile. A
+  /// profile that no longer exists still appears, so it can be unblocked.
+  @override
+  Stream<List<BlockedStudent>> watchBlockedStudents() =>
+      watchBlocked().asyncMap((uids) async {
+        final students = await Future.wait(uids.map(_blockedStudent));
+        students.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+        return students;
+      });
+
+  Future<BlockedStudent> _blockedStudent(String uid) async {
+    final data = (await _db.collection(usersCollection).doc(uid).get()).data();
+    // Older profiles used 'name' instead of 'fullName'.
+    final name = (data?['fullName'] ?? data?['name']) as String?;
+    return BlockedStudent(
+      uid: uid,
+      name: (name == null || name.trim().isEmpty)
+          ? BlockedStudent.unknownName
+          : name.trim(),
+      photoUrl: data?['photoUrl'] as String?,
+    );
+  }
 
   /// Sets an open connection between the two students to 'ended'.
   Future<void> _endConnectionWith(String me, String other) async {

@@ -55,10 +55,15 @@ class FirebaseAuthService implements AuthService {
     return user;
   }
 
-  // userChanges() also fires when the account is reloaded, so screens see
-  // emailVerified turn true without logging in again.
+  // idTokenChanges() fires on sign-in, sign-out and whenever a new sign-in
+  // token arrives, but not on reload(). So after the email is verified,
+  // screens hear about it only once the token that says "verified" is in
+  // use (reloadAndCheckVerified refreshes it). userChanges() fired on the
+  // reload, while Firestore still sent the old token, and the security
+  // rules refused the first reads (Matches showed an error).
   @override
-  Stream<AuthUser?> authStateChanges() => _auth.userChanges().map(_toAuthUser);
+  Stream<AuthUser?> authStateChanges() =>
+      _auth.idTokenChanges().map(_toAuthUser);
 
   @override
   AuthUser? get currentUser => _toAuthUser(_auth.currentUser);

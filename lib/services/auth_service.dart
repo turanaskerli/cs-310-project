@@ -38,7 +38,9 @@ class AuthException implements Exception {
 /// one; [MockAuthService] keeps widget tests working without Firebase.
 abstract class AuthService {
   /// The signed-in account, or null. Emits on sign-in, sign-out and when the
-  /// account changes (for example after the email is verified).
+  /// account changes. After the email is verified it emits only once the
+  /// new sign-in token is in use, so data loaded in response is not refused
+  /// by the security rules.
   Stream<AuthUser?> authStateChanges();
 
   AuthUser? get currentUser;
