@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../models/recommendation.dart';
@@ -132,8 +134,9 @@ enum MatchRequestState {
   const MatchRequestState(this.label);
 }
 
-/// Round profile photo loaded from the network, with initials as a fallback
-/// while it loads or if it fails.
+/// Round profile photo, with initials as a fallback while it loads or if it
+/// fails. [photoUrl] is a normal link or a `data:` URL holding the photo
+/// itself (how profiles store photos without Firebase Storage).
 class MatchAvatar extends StatelessWidget {
   final String? photoUrl;
   final String name;
@@ -162,11 +165,20 @@ class MatchAvatar extends StatelessWidget {
       ),
     );
     final url = photoUrl;
+    final bytes = url == null ? null : _dataUrlBytes(url);
     return ClipOval(
       child: SizedBox.square(
         dimension: size,
         child: url == null
             ? initials
+            : bytes != null
+            // A photo stored in the profile itself (no Firebase Storage).
+            ? Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => initials,
+              )
             : Image.network(
                 url,
                 fit: BoxFit.cover,
@@ -176,6 +188,23 @@ class MatchAvatar extends StatelessWidget {
               ),
       ),
     );
+  }
+
+  /// Decoded `data:` photos, so rebuilding a list does not decode them again.
+  static final Map<String, Uint8List> _decoded = {};
+
+  /// The bytes of a `data:` URL, or null for a normal link (or a broken one).
+  static Uint8List? _dataUrlBytes(String url) {
+    if (!url.startsWith('data:')) return null;
+    final cached = _decoded[url];
+    if (cached != null) return cached;
+    try {
+      final bytes = UriData.parse(url).contentAsBytes();
+      if (_decoded.length > 50) _decoded.clear();
+      return _decoded[url] = bytes;
+    } on FormatException {
+      return null;
+    }
   }
 }
 

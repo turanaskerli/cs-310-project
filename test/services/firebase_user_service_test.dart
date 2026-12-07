@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +22,6 @@ void main() {
     year: 1,
     bio: ' Quiet and tidy. ',
     studentId: ' 34567 ',
-    localPhotoPath: '/tmp/photo.jpg',
   );
 
   setUp(() {
@@ -60,6 +61,8 @@ void main() {
         'year',
         'bio',
         'photoUrl',
+        'consentVersion',
+        'consentAt',
         'createdAt',
         'updatedAt',
       }),
@@ -121,6 +124,85 @@ void main() {
     expect(await signedOut.getCurrentUser(), isNull);
     expect(await signedOut.watchCurrentUser().first, isNull);
     expect(() => signedOut.saveProfile(profile), throwsStateError);
+  });
+
+  test('the first save records the consent the student agreed to', () async {
+    await service.saveProfile(profile);
+
+    final public = await docOf('users');
+    expect(
+      public,
+      containsPair('consentVersion', FirebaseUserService.consentVersion),
+    );
+    expect(public!.keys, contains('consentAt'));
+  });
+
+  test('editing keeps the original consent record', () async {
+    await db.collection('users').doc(me).set({
+      'fullName': 'Ayse',
+      'consentVersion': '1',
+      'consentAt': 'first',
+    });
+
+    await service.saveProfile(profile);
+
+    expect(await docOf('users'), containsPair('consentAt', 'first'));
+  });
+
+  test('a profile saved before consent was recorded gets it', () async {
+    await db.collection('users').doc(me).set({'fullName': 'Ayse'});
+
+    await service.saveProfile(profile);
+
+    expect(
+      await docOf('users'),
+      containsPair('consentVersion', FirebaseUserService.consentVersion),
+    );
+  });
+
+  group('photo', () {
+    late Directory dir;
+
+    setUp(() => dir = Directory.systemTemp.createTempSync('photo_test'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    File photoOf(int bytes) =>
+        File('${dir.path}/photo.jpg')..writeAsBytesSync(List.filled(bytes, 7));
+
+    test('a picked photo is saved in the profile as a data URL', () async {
+      final photo = photoOf(1000);
+
+      await service.saveProfile(profile.copyWith(localPhotoPath: photo.path));
+
+      final url = (await docOf('users'))!['photoUrl'] as String;
+      expect(url, startsWith('data:image/jpeg;base64,'));
+      expect(UriData.parse(url).contentAsBytes(), photo.readAsBytesSync());
+      final user = await service.getCurrentUser();
+      expect(user!.photoUrl, url);
+    });
+
+    test('a picked file that is gone keeps the saved photo', () async {
+      await service.saveProfile(
+        profile.copyWith(
+          photoUrl: 'https://example.com/me.jpg',
+          localPhotoPath: '${dir.path}/missing.jpg',
+        ),
+      );
+
+      expect(
+        await docOf('users'),
+        containsPair('photoUrl', 'https://example.com/me.jpg'),
+      );
+    });
+
+    test('a photo that is too large is refused', () {
+      final photo = photoOf(FirebaseUserService.maxPhotoChars);
+
+      expect(
+        service.saveProfile(profile.copyWith(localPhotoPath: photo.path)),
+        throwsA(isA<PhotoTooLargeException>()),
+      );
+    });
   });
 
   test('older profiles with name and gender still load', () {
