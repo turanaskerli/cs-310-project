@@ -7,6 +7,7 @@ import 'firebase/firebase_connection_service.dart';
 import 'firebase/firebase_match_service.dart';
 import 'firebase/firebase_questionnaire_service.dart';
 import 'firebase/firebase_report_service.dart';
+import 'firebase/firebase_user_service.dart';
 import 'match_service.dart';
 import 'mock/mock_auth_service.dart';
 import 'mock/mock_chat_service.dart';
@@ -44,6 +45,10 @@ class AppServices {
   /// once Firebase has started; tests never do, so they keep the mocks.
   static void useFirebase() {
     auth = FirebaseAuthService();
+
+    // The profile follows the signed-in account: no profile (null) while
+    // signed out, so the mock student never appears in the real app.
+    users = FirebaseUserService();
 
     // Requests and chat need a signed-in student, and only signed-in
     // screens use them (ConnectionsProvider waits for one), so they use

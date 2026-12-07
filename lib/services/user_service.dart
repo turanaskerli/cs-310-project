@@ -2,8 +2,8 @@ import '../models/app_user.dart';
 
 /// The signed-in student's own profile.
 ///
-/// Screens depend on this interface only. Use `MockUserService` until the
-/// Firebase version exists.
+/// Screens depend on this interface only. `FirebaseUserService` is the real
+/// one; `MockUserService` keeps widget tests working without Firebase.
 abstract class UserService {
   /// The current profile, or null before the student creates one. Emits
   /// again whenever the profile is saved.
