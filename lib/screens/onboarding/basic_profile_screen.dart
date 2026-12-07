@@ -3,6 +3,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../models/app_user.dart';
 import '../../services/app_services.dart';
+import '../../services/firebase/firebase_user_service.dart'
+    show PhotoTooLargeException;
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -15,7 +17,7 @@ import '../../widgets/state_views.dart';
 
 /// Basic profile. Owner: Bassam.
 ///
-/// Screen 6: photo (picked from the gallery, previewed locally), name,
+/// Screen 6: photo (picked from the gallery and saved with the profile), name,
 /// sex, program, year, a bio of at most 300 characters and the private
 /// student ID, all with inline validation.
 ///
@@ -111,8 +113,11 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
     try {
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 800,
-        imageQuality: 85,
+        // Small enough to store inside the profile (about 30-60 KB): the
+        // avatar is never shown larger than 96 px.
+        maxWidth: 480,
+        maxHeight: 480,
+        imageQuality: 75,
       );
       if (picked != null && mounted) {
         setState(() => _localPhotoPath = picked.path);
@@ -145,7 +150,23 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
     );
 
     setState(() => _saving = true);
-    await AppServices.users.saveProfile(user);
+    try {
+      await AppServices.users.saveProfile(user);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is PhotoTooLargeException
+                ? e.toString()
+                : 'Could not save your profile. Check your connection and '
+                      'try again.',
+          ),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
     setState(() => _saving = false);
 

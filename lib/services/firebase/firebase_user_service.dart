@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -12,7 +14,10 @@ import '../user_service.dart';
 /// list and the security rules:
 /// - `users/{uid}`: the public part that matches and cards show: `fullName`,
 ///   `sex`, `program`, `year`, `bio`, `photoUrl`. Every verified student can
-///   read it, so matching can find the student.
+///   read it, so matching can find the student. It also records which
+///   privacy notice the student agreed to (`consentVersion`, `consentAt`).
+///   The photo is a small JPEG stored as a data URL, since the project has
+///   no Firebase Storage.
 /// - `private/{uid}`: the `studentId`. Only the owner and their confirmed
 ///   roommate can read it.
 ///
@@ -20,6 +25,16 @@ import '../user_service.dart';
 class FirebaseUserService implements UserService {
   static const usersCollection = 'users';
   static const privateCollection = 'private';
+
+  /// The version of the privacy notice on the Consent screen. Change it
+  /// whenever that text changes.
+  static const consentVersion = '1';
+
+  /// The largest photo saved, in characters of its data URL. A Firestore
+  /// document holds at most 1 MiB, and the photo is also copied into
+  /// connection summaries, so it must stay small. The picker already shrinks
+  /// photos to about 30-60 KB.
+  static const maxPhotoChars = 300 * 1024;
 
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
@@ -65,7 +80,23 @@ class FirebaseUserService implements UserService {
     }
     final uid = account.uid;
     final publicRef = _publicDoc(uid);
-    final isNew = !(await publicRef.get()).exists;
+    final stored = (await publicRef.get()).data();
+    final isNew = stored == null;
+    // The Consent screen is the only way into the profile form during
+    // sign-up, so a profile without a consent record agreed to this one.
+    final needsConsent = stored?['consentVersion'] == null;
+
+    // A photo just picked on the phone replaces the saved one.
+    final localPhoto = user.localPhotoPath;
+    var photoUrl = user.photoUrl;
+    if (localPhoto != null) {
+      try {
+        photoUrl = await photoDataUrl(localPhoto);
+      } on FileSystemException {
+        // The picked file is gone (e.g. the cache was cleared): keep the
+        // saved photo rather than failing the whole save.
+      }
+    }
 
     await publicRef.set({
       'fullName': user.name.trim(),
@@ -73,9 +104,9 @@ class FirebaseUserService implements UserService {
       'program': user.program,
       'year': user.year,
       'bio': user.bio.trim(),
-      // Keep an uploaded photo; a photo picked on the phone stays a local
-      // preview until photo upload (Firebase Storage) is added.
-      if (user.photoUrl != null) 'photoUrl': user.photoUrl,
+      'photoUrl': ?photoUrl,
+      if (needsConsent) 'consentVersion': consentVersion,
+      if (needsConsent) 'consentAt': FieldValue.serverTimestamp(),
       if (isNew) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
@@ -84,6 +115,18 @@ class FirebaseUserService implements UserService {
       'studentId': user.studentId.trim(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  /// The photo at [path] as a `data:image/jpeg;base64,...` URL. The project
+  /// has no Firebase Storage, so the photo itself is stored in `photoUrl`.
+  /// `MatchAvatar` shows both data URLs and normal links.
+  static Future<String> photoDataUrl(String path) async {
+    final bytes = await File(path).readAsBytes();
+    final url = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    if (url.length > maxPhotoChars) {
+      throw const PhotoTooLargeException();
+    }
+    return url;
   }
 
   /// Joins the public document with the private student ID. Returns null if
@@ -117,4 +160,12 @@ class FirebaseUserService implements UserService {
     studentId: private['studentId'] as String? ?? '',
     photoUrl: public['photoUrl'] as String?,
   );
+}
+
+/// The picked photo is too big to store in the profile.
+class PhotoTooLargeException implements Exception {
+  const PhotoTooLargeException();
+
+  @override
+  String toString() => 'This photo is too large. Please pick a smaller one.';
 }
