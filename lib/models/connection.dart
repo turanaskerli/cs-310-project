@@ -184,6 +184,8 @@ class Connection {
   };
 
   Connection copyWith({
+    OtherSummary? fromSummary,
+    OtherSummary? toSummary,
     ConnectionStatus? status,
     List<String>? confirmedBy,
     String? lastMessage,
@@ -195,8 +197,8 @@ class Connection {
     id: id,
     fromUid: fromUid,
     toUid: toUid,
-    fromSummary: fromSummary,
-    toSummary: toSummary,
+    fromSummary: fromSummary ?? this.fromSummary,
+    toSummary: toSummary ?? this.toSummary,
     status: status ?? this.status,
     score: score,
     confirmedBy: confirmedBy ?? this.confirmedBy,
