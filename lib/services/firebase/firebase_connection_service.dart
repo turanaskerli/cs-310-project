@@ -78,10 +78,13 @@ class FirebaseConnectionService implements ConnectionService {
   );
 
   @override
-  Stream<Connection?> watchConnection(String connectionId) => _connections
-      .doc(connectionId)
-      .snapshots()
-      .map((snapshot) => _parse(snapshot.id, snapshot.data()));
+  Stream<Connection?> watchConnection(String connectionId) =>
+      _connections.doc(connectionId).snapshots().asyncMap((snapshot) async {
+        final c = _parse(snapshot.id, snapshot.data());
+        final me = _auth.currentUser?.uid;
+        if (c == null || me == null) return c;
+        return (await _withCurrentProfiles([c], me)).single;
+      });
 
   /// The signed-in student's connections matching [query], newest [time]
   /// first.
@@ -101,11 +104,57 @@ class FirebaseConnectionService implements ConnectionService {
     } on StateError catch (e, s) {
       return Stream.error(e, s);
     }
-    return query(uid).snapshots().map(
-      (snapshot) =>
-          [for (final doc in snapshot.docs) ?_parse(doc.id, doc.data())]
-            ..sort((a, b) => _newestFirst(time(a), time(b))),
+    return query(uid).snapshots().asyncMap(
+      (snapshot) async => (await _withCurrentProfiles([
+        for (final doc in snapshot.docs) ?_parse(doc.id, doc.data()),
+      ], uid))..sort((a, b) => _newestFirst(time(a), time(b))),
     );
+  }
+
+  /// [connections] with the other student's name and photo taken from their
+  /// profile as it is now.
+  ///
+  /// A request stores a copy of both students' card details from the moment
+  /// it was sent, so the lists load in one query. That copy goes stale when
+  /// a student later changes their photo or name, so every list shows the
+  /// current `users/{uid}` profile instead, read once per student. The
+  /// stored copy is still used when the profile is gone (a deleted account),
+  /// has no name yet, or cannot be read (offline).
+  Future<List<Connection>> _withCurrentProfiles(
+    List<Connection> connections,
+    String me,
+  ) async {
+    final others = {for (final c in connections) c.otherUid(me)};
+    if (others.isEmpty) return connections;
+    final current = <String, OtherSummary>{};
+    await Future.wait([
+      for (final uid in others)
+        _currentSummary(uid).then((summary) {
+          if (summary != null) current[uid] = summary;
+        }),
+    ]);
+    return [
+      for (final c in connections)
+        switch (current[c.otherUid(me)]) {
+          null => c,
+          final summary when c.fromUid == me => c.copyWith(toSummary: summary),
+          final summary => c.copyWith(fromSummary: summary),
+        },
+    ];
+  }
+
+  /// The card details in [uid]'s profile, or null when there is no usable
+  /// profile to read.
+  Future<OtherSummary?> _currentSummary(String uid) async {
+    try {
+      final profile = await _db.collection(usersCollection).doc(uid).get();
+      final data = profile.data();
+      if (data == null) return null;
+      final summary = summaryFromProfile(data);
+      return summary.name.isEmpty ? null : summary;
+    } on FirebaseException {
+      return null;
+    }
   }
 
   /// Sends a request, or returns the open connection (pending, accepted or

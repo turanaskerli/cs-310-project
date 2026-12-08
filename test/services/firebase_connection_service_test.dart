@@ -266,6 +266,123 @@ void main() {
     });
   });
 
+  group("the other student's current profile", () {
+    const newPhoto = 'data:image/jpeg;base64,AAAA';
+
+    /// [uid] saves a profile with a new photo after the request was sent.
+    Future<void> saveProfile(String uid, {String? photoUrl = newPhoto}) =>
+        db.collection('users').doc(uid).set({
+          'fullName': 'New $uid',
+          'program': 'Economics',
+          'year': 2,
+          'photoUrl': ?photoUrl,
+        });
+
+    test('Outgoing shows the photo they have now, not the copy', () async {
+      await seed(me, other);
+      await saveProfile(other);
+
+      final c = (await service.watchOutgoingRequests().first).single;
+
+      expect(c.otherSummary(me).photoUrl, newPhoto);
+      expect(c.otherSummary(me).name, 'New $other');
+      expect(c.otherSummary(me).year, 2);
+      // The stored request is not rewritten.
+      expect((await data('aaa_zzz'))['toSummary']['name'], 'To $other');
+    });
+
+    test('Incoming and Chats show it too', () async {
+      await seed(other, me);
+      await seed(third, me, status: 'accepted');
+      await saveProfile(other);
+      await saveProfile(third);
+
+      final incoming = (await service.watchIncomingRequests().first).single;
+      final chat = (await service.watchChats().first).single;
+
+      expect(incoming.otherSummary(me).photoUrl, newPhoto);
+      expect(chat.otherSummary(me).photoUrl, newPhoto);
+      expect(chat.otherSummary(me).name, 'New $third');
+    });
+
+    test('a removed photo is gone from the list as well', () async {
+      await doc('aaa_zzz').set({
+        'users': [other, me],
+        'fromUid': other,
+        'toUid': me,
+        'fromSummary': const OtherSummary(
+          name: 'Zeynep',
+          photoUrl: 'https://example.com/old.jpg',
+        ).toMap(),
+        'toSummary': const OtherSummary(name: 'Me').toMap(),
+        'status': 'accepted',
+        'confirmedBy': <String>[],
+        'unreadCount': {other: 0, me: 0},
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 1)),
+      });
+      await saveProfile(other, photoUrl: null);
+
+      final chat = (await service.watchChats().first).single;
+
+      expect(chat.otherSummary(me).photoUrl, isNull);
+    });
+
+    test('my own copy in the request is left as it is', () async {
+      await seed(other, me);
+      await saveProfile(me);
+
+      final c = (await service.watchIncomingRequests().first).single;
+
+      expect(c.toSummary.name, 'To $me');
+    });
+
+    test('without a profile (deleted account) the copy is kept', () async {
+      await seed(other, me, status: 'accepted');
+
+      final chat = (await service.watchChats().first).single;
+
+      expect(chat.otherSummary(me).name, 'From $other');
+    });
+
+    test('a profile with no name yet keeps the copy', () async {
+      await seed(other, me);
+      await db.collection('users').doc(other).set({'program': 'Economics'});
+
+      final c = (await service.watchIncomingRequests().first).single;
+
+      expect(c.otherSummary(me).name, 'From $other');
+    });
+
+    test('watchConnection (the chat and confirm screens) too', () async {
+      await seed(other, me, status: 'accepted');
+      await saveProfile(other);
+
+      final c = await service.watchConnection('aaa_zzz').first;
+
+      expect(c!.otherSummary(me).photoUrl, newPhoto);
+    });
+
+    test('a photo changed during a chat shows at the next update', () async {
+      await seed(other, me, status: 'accepted');
+      final photos = <String?>[];
+      final subscription = service.watchChats().listen(
+        (l) => photos.add(l.single.otherSummary(me).photoUrl),
+      );
+      addTearDown(subscription.cancel);
+      Future<void> settle() =>
+          Future<void>.delayed(const Duration(milliseconds: 20));
+
+      await settle();
+      expect(photos.last, isNull);
+
+      await saveProfile(other);
+      await doc('aaa_zzz').update({'lastMessage': 'New photo!'});
+      await settle();
+
+      expect(photos.last, newPhoto);
+    });
+  });
+
   group('answering', () {
     test('decline and cancel close the request', () async {
       await seed(other, me);
