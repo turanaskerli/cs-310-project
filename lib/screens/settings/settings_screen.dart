@@ -13,8 +13,9 @@ import '../../widgets/matches/match_card.dart';
 
 /// Settings. Owner: Arda.
 ///
-/// Screen 19: hide my profile, notification switches, blocked users with
-/// Unblock, Log out, and Delete account behind a typed confirmation.
+/// Screen 19: blocked users with Unblock, notification switches, Log out,
+/// and Delete account behind a typed confirmation. There is no "Hide my
+/// profile": every profile stays visible so matching always works.
 ///
 /// The choices live in this screen for now; in Step 3 they are saved to the
 /// user's document and Log out / Delete account call the auth service.
@@ -26,7 +27,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _hideProfile = false;
   bool _notifyRequests = true;
   bool _notifyMessages = true;
 
@@ -64,15 +64,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  void _setHideProfile(bool value) {
-    setState(() => _hideProfile = value);
-    _showMessage(
-      value
-          ? 'Your profile is hidden from new matches'
-          : 'Your profile is visible again',
-    );
   }
 
   Future<void> _openBlocked() async {
@@ -171,16 +162,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.only(bottom: AppSpacing.xl),
         children: [
           const _Header('Privacy'),
-          SwitchListTile(
-            value: _hideProfile,
-            onChanged: _setHideProfile,
-            secondary: const Icon(Icons.visibility_off_outlined),
-            title: const Text('Hide my profile'),
-            subtitle: const Text(
-              'Stop appearing in other students\' matches, e.g. once you '
-              'found a roommate. Your chats stay open.',
-            ),
-          ),
           ListTile(
             leading: const Icon(Icons.block),
             title: const Text('Blocked users'),

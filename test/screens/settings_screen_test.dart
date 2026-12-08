@@ -54,18 +54,11 @@ void main() {
       .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, title))
       .value;
 
-  testWidgets('Hide my profile toggles and says so', (tester) async {
+  testWidgets('there is no Hide my profile switch', (tester) async {
     await pumpScreen(tester);
-    expect(switchValue(tester, 'Hide my profile'), isFalse);
 
-    await tester.tap(find.text('Hide my profile'));
-    await tester.pumpAndSettle();
-
-    expect(switchValue(tester, 'Hide my profile'), isTrue);
-    expect(
-      find.text('Your profile is hidden from new matches'),
-      findsOneWidget,
-    );
+    expect(find.text('Hide my profile'), findsNothing);
+    expect(find.text('Blocked users'), findsOneWidget);
   });
 
   testWidgets('notification switches start on and turn off', (tester) async {

@@ -33,7 +33,7 @@ class FirebaseUserService implements UserService {
   /// The largest photo saved, in characters of its data URL. A Firestore
   /// document holds at most 1 MiB, and the photo is also copied into
   /// connection summaries, so it must stay small. The picker already shrinks
-  /// photos to about 30-60 KB.
+  /// photos to about 30-60 KB. `firestore.rules` checks the same limit.
   static const maxPhotoChars = 300 * 1024;
 
   final FirebaseFirestore _db;
@@ -72,6 +72,8 @@ class FirebaseUserService implements UserService {
 
   /// Writes the public profile and the private student ID. The uid of
   /// [user] is ignored: a student can only ever save their own profile.
+  /// The photo follows [user] too: a new [AppUser.localPhotoPath] replaces
+  /// it, and no `photoUrl` and no local photo removes it.
   @override
   Future<void> saveProfile(AppUser user) async {
     final account = _auth.currentUser;
@@ -104,7 +106,8 @@ class FirebaseUserService implements UserService {
       'program': user.program,
       'year': user.year,
       'bio': user.bio.trim(),
-      'photoUrl': ?photoUrl,
+      // The saved photo is exactly the one in [user]: none removes it.
+      'photoUrl': photoUrl ?? FieldValue.delete(),
       if (needsConsent) 'consentVersion': consentVersion,
       if (needsConsent) 'consentAt': FieldValue.serverTimestamp(),
       if (isNew) 'createdAt': FieldValue.serverTimestamp(),

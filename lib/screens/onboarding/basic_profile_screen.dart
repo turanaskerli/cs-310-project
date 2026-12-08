@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/app_user.dart';
+import '../../providers/user_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/firebase/firebase_user_service.dart'
     show PhotoTooLargeException;
@@ -56,6 +58,7 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
   String? _program;
   int? _year;
   String? _localPhotoPath;
+  bool _photoRemoved = false;
 
   @override
   void initState() {
@@ -130,6 +133,17 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
     }
   }
 
+  /// The photo already saved with the profile, kept unless the student
+  /// removed it. Only when editing: a new student has none.
+  String? get _savedPhotoUrl =>
+      _isEditing && !_photoRemoved ? _existing?.photoUrl : null;
+
+  /// Takes the photo off the form; Save then removes it from the profile.
+  void _removePhoto() => setState(() {
+    _photoRemoved = true;
+    _localPhotoPath = null;
+  });
+
   Future<void> _save() async {
     setState(() => _autovalidate = AutovalidateMode.onUserInteraction);
     if (!_formKey.currentState!.validate()) return;
@@ -144,14 +158,16 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
       year: _year!,
       bio: _bioCtrl.text.trim(),
       studentId: _studentIdCtrl.text.trim(),
-      // Keep the uploaded photo only when editing; a new student has none.
-      photoUrl: _isEditing ? base?.photoUrl : null,
+      photoUrl: _savedPhotoUrl,
       localPhotoPath: _localPhotoPath,
     );
 
     setState(() => _saving = true);
     try {
-      await AppServices.users.saveProfile(user);
+      // Through the app-wide UserProvider when there is one, so every
+      // screen showing the profile updates.
+      final users = context.read<UserProvider?>();
+      await (users?.save(user) ?? AppServices.users.saveProfile(user));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -227,9 +243,10 @@ class _BasicProfileScreenState extends State<BasicProfileScreen> {
             ],
             _PhotoPicker(
               name: _nameCtrl.text,
-              photoUrl: _isEditing ? _existing?.photoUrl : null,
+              photoUrl: _savedPhotoUrl,
               localPhotoPath: _localPhotoPath,
               onPick: _pickPhoto,
+              onRemove: _removePhoto,
             ),
             const SizedBox(height: AppSpacing.xl),
             AppTextField(
@@ -369,12 +386,14 @@ class _PhotoPicker extends StatelessWidget {
   final String? photoUrl;
   final String? localPhotoPath;
   final VoidCallback onPick;
+  final VoidCallback onRemove;
 
   const _PhotoPicker({
     required this.name,
     required this.photoUrl,
     required this.localPhotoPath,
     required this.onPick,
+    required this.onRemove,
   });
 
   @override
@@ -411,9 +430,21 @@ class _PhotoPicker extends StatelessWidget {
             ],
           ),
         ),
-        TextButton(
-          onPressed: onPick,
-          child: Text(hasPhoto ? 'Change photo' : 'Add photo'),
+        // Wraps onto two lines on narrow phones or with large text.
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            TextButton(
+              onPressed: onPick,
+              child: Text(hasPhoto ? 'Change photo' : 'Add photo'),
+            ),
+            if (hasPhoto)
+              TextButton(
+                onPressed: onRemove,
+                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                child: const Text('Remove photo'),
+              ),
+          ],
         ),
       ],
     );
