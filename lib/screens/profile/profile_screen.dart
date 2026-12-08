@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/app_user.dart';
+import '../../providers/user_provider.dart';
 import '../../screens/onboarding/basic_profile_screen.dart';
-import '../../services/app_services.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -16,7 +17,7 @@ import '../../widgets/state_views.dart';
 ///
 /// Screen 14 (tab): my photo, name, program, year and bio, plus buttons to
 /// Edit profile, Edit answers and Settings. Updates by itself after the
-/// profile is edited, because it listens to the user service.
+/// profile is edited, because it reads the app-wide [UserProvider].
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -25,21 +26,41 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  // Created once, so rebuilding the tab does not restart the stream.
-  late final Stream<AppUser?> _user = AppServices.users.watchCurrentUser();
+  /// The app-wide [UserProvider] from `AppProviders`, or one of the screen's
+  /// own when tested alone (then [_ownsProvider] is true).
+  late final UserProvider _users;
+  late final bool _ownsProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    final shared = context.read<UserProvider?>();
+    _ownsProvider = shared == null;
+    _users = shared ?? UserProvider();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsProvider) _users.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('My profile')),
       body: SafeArea(
-        child: StreamBuilder<AppUser?>(
-          stream: _user,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const LoadingView();
+        child: ListenableBuilder(
+          listenable: _users,
+          builder: (context, _) {
+            if (_users.isLoading) return const LoadingView();
+            if (_users.error != null) {
+              return ErrorView(
+                message: 'Could not load your profile.',
+                onRetry: _users.refresh,
+              );
             }
-            final user = snapshot.data;
+            final user = _users.user;
             if (user == null) {
               return EmptyView(
                 icon: Icons.person_outline,

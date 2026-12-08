@@ -160,6 +160,31 @@ void main() {
     expect(saved.photoUrl, MockUserService.fakeUser.photoUrl);
   });
 
+  testWidgets('Remove photo takes the photo off the saved profile', (
+    tester,
+  ) async {
+    await pumpScreen(tester, argument: BasicProfileScreen.editArgument);
+
+    await tester.tap(find.text('Remove photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove photo'), findsNothing);
+    expect(find.text('Add photo'), findsOneWidget);
+
+    await tapButton(tester, 'Save');
+
+    final saved = await tester.runAsync(users.getCurrentUser);
+    expect(saved!.photoUrl, isNull);
+    expect(saved.name, MockUserService.fakeUser.name);
+  });
+
+  testWidgets('a new student without a photo has no Remove photo', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+
+    expect(find.text('Remove photo'), findsNothing);
+  });
+
   testWidgets('no overflow on a large phone in edit mode', (tester) async {
     await pumpScreen(
       tester,

@@ -195,6 +195,17 @@ void main() {
       );
     });
 
+    test('saving without a photo removes the saved one', () async {
+      await db.collection('users').doc(me).set({
+        'fullName': 'Ayse',
+        'photoUrl': 'https://example.com/me.jpg',
+      });
+
+      await service.saveProfile(profile);
+
+      expect((await docOf('users'))!.containsKey('photoUrl'), isFalse);
+    });
+
     test('a photo that is too large is refused', () {
       final photo = photoOf(FirebaseUserService.maxPhotoChars);
 
