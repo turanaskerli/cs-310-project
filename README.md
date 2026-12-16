@@ -47,24 +47,25 @@ flowchart LR
 
 ### Core features
 
-- [ ] 🔐 **Verified sign-up:** only `@sabanciuniv.edu` emails, with email verification
-- [ ] 👤 **Student profile:** name, photo, program, year, sex and a short bio
-- [ ] 📝 **Compatibility questionnaire:** grouped sections plus dealbreakers
-- [ ] 🎯 **Matching:** ranked list with a % score and the main reasons for each match
-- [ ] 🤝 **Roommate requests:** send, accept or decline; contact details stay hidden until both accept
-- [ ] 💬 **In-app chat:** real-time messaging between matched students
-- [ ] ✅ **Roommate confirmation:** student IDs revealed only after both confirm
+- [x] 🔐 **Verified sign-up:** only `@sabanciuniv.edu` emails, with email verification
+- [x] 👤 **Student profile:** name, photo, program, year, sex and a short bio
+- [x] 📝 **Compatibility questionnaire:** grouped sections plus dealbreakers
+- [x] 🎯 **Matching:** ranked list with a % score and the main reasons for each match
+- [x] 🤝 **Roommate requests:** send, accept or decline; contact details stay hidden until both accept
+- [x] 💬 **In-app chat:** real-time messaging between matched students
+- [x] ✅ **Roommate confirmation:** student IDs revealed only after both confirm
 
 ### Optional features (if time allows)
 
 - [ ] 🔔 Push notifications for new requests and messages
-- [ ] 🚫 Block and report users
-- [ ] 🙈 Hide profile once a roommate is found
-- [ ] ✏️ Edit questionnaire answers later
+- [x] 🚫 Block and report users
+- [x] ✏️ Edit questionnaire answers later
 - [ ] 🧩 Detect contradictory answers
 - [ ] 🔍 Filters on the match list
 - [ ] ⏰ Reminder before the dorm application deadline
 - [ ] 🌙 Dark mode
+
+We dropped **Hide profile once a roommate is found** so that every profile stays visible and matching always has students to score.
 
 ## 🛠️ Tech stack
 
@@ -75,8 +76,8 @@ flowchart LR
 | Local settings | Shared Preferences (whether Welcome was already shown) |
 | Authentication | Firebase Authentication |
 | Database | Cloud Firestore |
-| File storage | Firebase Storage (profile photos) |
-| Server logic | Security rules on the free Spark plan; Cloud Functions are planned for later |
+| Profile photos | Saved in the Firestore profile as a small JPEG (480 px, at most 300 KB) |
+| Server logic | Security rules on the free Spark plan; no Cloud Functions |
 
 No external API is needed: the matching algorithm is our own code.
 
@@ -86,30 +87,36 @@ No external API is needed: the matching algorithm is our own code.
 flowchart TB
     UI[Screens & Widgets] --> P[Providers<br/>state management]
     P --> S[Services]
+    S --> ME[Matching engine<br/>our own Dart code]
     S --> AUTH[Firebase Auth]
     S --> DB[(Cloud Firestore)]
-    S --> ST[Firebase Storage]
-    DB -- triggers --> CF[Cloud Functions<br/>matching engine, notifications]
-    CF --> DB
-    CF --> FCM[Cloud Messaging]
+    S --> SP[Shared Preferences]
+    R[Security rules] -. check every read and write .-> DB
 ```
 
-Screens never talk to Firebase directly. They read state from **providers**, providers call **services**, and only services touch Firebase. On the free Spark plan there are no Cloud Functions yet, so the **security rules** are what protect the data: every read and write is checked on the server.
+Screens never talk to Firebase directly. They read state from **providers**, providers call **services**, and only services touch Firebase. The project stays on the free Spark plan, so there are no Cloud Functions: matching runs in the app, and the **security rules** are what protect the data, because every read and write is checked on the server.
 
 ### Project structure
 
 ```
 lib/
-├── models/      # User, Question, Answer, Match, Connection, Message
-├── services/    # All Firebase access (auth, users, questionnaire, matching, chat)
-├── providers/   # App state (AuthProvider and the app MultiProvider)
-├── screens/     # auth, onboarding, matches, requests, chat, profile, settings
+├── models/      # AppUser, Question, AnswerSet, MatchProfile, Recommendation,
+│                #   Connection, Message, Report, BlockedStudent
+├── services/
+│   ├── firebase/   # The Firebase services the app uses (auth, users, questionnaire,
+│   │               #   matches, connections, chat, reports)
+│   ├── matching/   # The matching engine: filters, scores and reasons
+│   └── mock/       # Mock services for the widget tests
+├── providers/   # App state: Auth, User, Questionnaire, Matches, Connections
+├── screens/     # auth, onboarding, questionnaire, matches, requests, chat, profile, settings
 ├── widgets/     # Reusable UI components
 └── utils/       # Theme, routes, validators
 
+test/            # Widget and unit tests
 rules-tests/     # Security rules tests on the Local Emulator Suite
+seed/            # Script that adds 50 demo students for the matching
 firestore.rules  # Firestore security rules
-storage.rules    # Storage security rules
+storage.rules    # Storage rules, for if photos ever move to Cloud Storage
 ```
 
 ## 🔒 Privacy
@@ -117,7 +124,7 @@ storage.rules    # Storage security rules
 - Only verified university students can use the app.
 - Student IDs and contact details are shown **only** after both students confirm each other.
 - No questions about sensitive topics such as religion or health (in line with KVKK).
-- Users can edit their answers, hide their profile, or delete their account at any time.
+- Users can edit their profile and answers, remove their photo, block or report other students, end a chat, or delete their account at any time.
 
 ## 🚀 Getting started
 
@@ -141,15 +148,17 @@ The app uses the team's Firebase project **`roommate-finder-group42-4ee95`** on 
 | Service | Used for |
 |---|---|
 | Firebase Authentication (email and password) | Sign up, email verification, log in, password reset, account deletion |
-| Cloud Firestore | Profiles, questionnaire answers, recommendations, requests, chats, reports and blocks |
-| Cloud Storage | Profile photos (`photos/{uid}/avatar.jpg`, images under 5 MB) |
+| Cloud Firestore | Profiles with their photos, questionnaire answers, recommendations, requests, chats, reports and blocks |
+
+The project has no Cloud Storage bucket, so a profile photo is shrunk to 480 px and saved in the student's Firestore profile (`users/{uid}.photoUrl`, at most 300 KB; the rules check the same limit).
 
 Nothing needs to be set up to run the app: the Firebase settings are already in `lib/firebase_options.dart` (they are not secret). The project files are in the repository too:
 
 | File | What it is |
 |---|---|
 | `firebase.json`, `.firebaserc` | Project id and the Local Emulator Suite ports |
-| `firestore.rules`, `storage.rules` | Security rules: verified `@sabanciuniv.edu` students only, owner-only writes, field whitelists, default deny |
+| `firestore.rules` | Security rules: verified `@sabanciuniv.edu` students only, owner-only writes, field whitelists, default deny |
+| `storage.rules` | Rules for profile photos in Cloud Storage, kept for if the project ever gets a bucket; the app does not use Storage now |
 | `firestore.indexes.json` | Composite indexes for the Matches, Requests and Chats queries |
 
 Because the project stays on the Spark plan, there are no Cloud Functions: work that would run there (matching, ending connections, deleting an account) runs in the app, and the security rules decide what each student may read and write.
@@ -188,7 +197,7 @@ flutter analyze
 flutter test
 ```
 
-`flutter test` runs the widget and unit tests on mock services, so no Firebase access is needed.
+`flutter test` runs the widget and unit tests without Firebase access: screens are tested on mock services, and the Firebase services on in-memory fakes (`fake_cloud_firestore`, `firebase_auth_mocks`).
 
 The security rules have their own tests, which run on the Firebase Local Emulator Suite and never touch the live project:
 
@@ -205,9 +214,14 @@ If the emulators cannot find Java, point `JAVA_HOME` at Android Studio's bundled
 - **Sign up:** Welcome → Sign up with an `@sabanciuniv.edu` email, a password of 8+ characters and the terms ticked → open the link in the verification email → **I've verified** → Consent → Basic profile → Honesty intro → Questionnaire → Dealbreakers → Review and submit → main tabs.
 - **Log in:** Welcome → Log in → main tabs (Matches, Requests, Chats, Profile). A wrong password shows "Wrong email or password."; **Forgot password?** sends a real reset email.
 - **Stay signed in:** close the app and open it again; you land on the main tabs.
+- **Matches:** the Matches tab ranks students of the same sex by compatibility, with a % score and the main reasons. Tap a card for Match detail, which compares your answers side by side.
+- **Request and chat:** tap **Request** on a card or **Send request** on Match detail. The other student accepts or declines in their Requests tab (sign in with a second account to try both sides), and a chat opens in Chats for both.
+- **Confirm a roommate:** in the chat, tap **We're roommates**. Once both students confirm, Roommate confirmed shows the other student's ID to copy for the dorm application. **End chat** is in the chat menu.
+- **Report or block:** Match detail → **Report or block**. Settings → Blocked users lists blocked students and can unblock them.
+- **Edit:** Profile → **Edit profile** (including **Remove photo**) or **Edit answers**.
 - **Log out / delete account:** Profile → Settings. After logging out, Back cannot return to the signed-in screens.
 
-The test account for graders is in the Step 3 PDF, not in this repository.
+Demo students added with `seed/` appear in Matches, but nobody signs in as them, so they never answer requests. The test account for graders is in the Step 3 PDF, not in this repository.
 
 ### Troubleshooting
 
@@ -228,7 +242,7 @@ The test account for graders is in the Step 3 PDF, not in this repository.
 
 ## 📌 Project status
 
-🚧 **Step 3: Data integration and core functionality** (due 18 December 2026). Firebase Authentication, the security rules, reports, blocks, account deletion, questionnaire answers and the sign-in check use Firebase; profiles, matches, requests and chat are being moved from mock data to Firestore, one service at a time, in `lib/services/app_services.dart`.
+✅ **Step 3: Data integration and core functionality** (due 18 December 2026). All seven core features run on Firebase: sign-up and email verification, profiles and photos, questionnaire answers, matches, requests, real-time chat and roommate confirmation, plus reports, blocks and account deletion. `lib/services/app_services.dart` switches every service to its Firebase version when the app starts; the mock services are only used by the tests.
 
 ---
 
