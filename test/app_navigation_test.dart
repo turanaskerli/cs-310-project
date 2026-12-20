@@ -32,7 +32,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(await buildTestApp());
-    expect(find.text('Roommate Finder'), findsOneWidget);
+    expect(find.text('SuMate'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();

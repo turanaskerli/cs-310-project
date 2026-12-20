@@ -1,5 +1,5 @@
 name: roommate_finder
-description: "Roommate Finder: compatibility-based roommate matching for Sabancı University students."
+description: "SuMate: compatibility-based roommate matching for Sabancı University students."
 publish_to: 'none'
 version: 0.1.0+1
 
