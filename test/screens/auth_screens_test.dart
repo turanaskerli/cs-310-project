@@ -92,7 +92,7 @@ void main() {
       (image.image as AssetImage).assetName,
       WelcomeScreen.illustrationAsset,
     );
-    expect(find.text('Roommate Finder'), findsOneWidget);
+    expect(find.text('SuMate'), findsOneWidget);
     expect(find.text('About the project and team'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Sign up'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Log in'), findsOneWidget);

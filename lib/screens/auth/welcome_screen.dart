@@ -97,7 +97,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
         const SizedBox(height: AppSpacing.xxl),
         const Text(
-          'Roommate Finder',
+          'SuMate',
           style: AppTextStyles.display,
           textAlign: TextAlign.center,
         ),

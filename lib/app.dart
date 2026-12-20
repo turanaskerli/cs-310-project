@@ -11,7 +11,7 @@ class RoommateFinderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Roommate Finder',
+      title: 'SuMate',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       // The sign-in check decides the first screen, so a signed-in student
