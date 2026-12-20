@@ -93,8 +93,23 @@ void main() {
       WelcomeScreen.illustrationAsset,
     );
     expect(find.text('Roommate Finder'), findsOneWidget);
+    expect(find.text('About the project and team'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Sign up'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Log in'), findsOneWidget);
+  });
+
+  testWidgets('the About link scrolls to the project and team', (tester) async {
+    await tester.pumpWidget(await buildTestApp());
+    await tester.pumpAndSettle();
+    expect(find.text('The team').hitTestable(), findsNothing);
+
+    final link = find.text('About the project and team');
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+
+    expect(find.text('About this project').hitTestable(), findsOneWidget);
   });
 
   testWidgets('Log in shows inline errors and stays on the screen', (
