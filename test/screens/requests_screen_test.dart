@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/connection.dart';
 import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/screens/requests/requests_screen.dart';
 import 'package:roommate_finder/services/mock/mock_connection_service.dart';
+import 'package:roommate_finder/services/online_action.dart';
 import 'package:roommate_finder/utils/app_theme.dart';
 
 /// Accepting always fails, as if the device were offline.
@@ -12,6 +15,15 @@ class _OfflineConnectionService extends MockConnectionService {
 
   @override
   Future<void> accept(String connectionId) async => throw StateError('offline');
+}
+
+/// Accepting never reaches the server, so it runs into the time limit.
+class _TimedOutConnectionService extends MockConnectionService {
+  _TimedOutConnectionService() : super(delay: Duration.zero);
+
+  @override
+  Future<void> accept(String connectionId) =>
+      runOnline(() => Completer<void>().future);
 }
 
 /// Incoming requests fail to load the first time, as if the phone were
@@ -167,6 +179,28 @@ void main() {
     expect(find.text('Incoming (3)'), findsOneWidget);
     expect(
       find.text('Could not accept the request. Try again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an Accept that times out says the phone is offline', (
+    tester,
+  ) async {
+    service = _TimedOutConnectionService();
+    await pumpScreen(tester);
+
+    await tapButton(tester, 'Accept');
+    expect(find.text('Elif Kaya'), findsNothing);
+
+    await tester.pump(onlineTimeLimit);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Elif Kaya'), findsOneWidget);
+    expect(
+      find.text(
+        'Could not accept the request. You seem to be offline. '
+        'Check your connection and try again.',
+      ),
       findsOneWidget,
     );
   });

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/recommendation.dart';
 import '../../providers/connections_provider.dart';
+import '../../services/online_action.dart';
 import 'match_card.dart';
 
 /// Sends [match] a roommate request and returns the message to show. Used by
@@ -30,6 +31,8 @@ Future<String> sendMatchRequest(
     return alreadyOpen
         ? 'You already sent $name a request'
         : 'Request sent to $name';
+  } on OfflineException catch (e) {
+    return 'Could not send your request to $name. ${e.message}';
   } catch (_) {
     return 'Could not send your request to $name';
   }

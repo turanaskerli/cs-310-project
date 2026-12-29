@@ -9,6 +9,7 @@ import '../../providers/connections_provider.dart';
 import '../../services/app_services.dart';
 import '../../services/chat_service.dart';
 import '../../services/connection_service.dart';
+import '../../services/online_action.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_routes.dart';
 import '../../utils/app_spacing.dart';
@@ -194,8 +195,8 @@ class _ChatScreenState extends State<ChatScreen> {
           'confirm too.',
         );
       }
-    } catch (_) {
-      if (mounted) _showMessage('Could not confirm. Try again.');
+    } catch (e) {
+      if (mounted) _showMessage(failureMessage('Could not confirm.', e));
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -233,8 +234,8 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _connections.end(connection.id);
       _showMessage('Your chat with $name has ended');
-    } catch (_) {
-      _showMessage('Could not end the chat. Try again.');
+    } catch (e) {
+      _showMessage(failureMessage('Could not end the chat.', e));
     } finally {
       if (mounted) setState(() => _ending = false);
     }

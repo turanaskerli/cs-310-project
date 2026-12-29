@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/connection.dart';
 import '../../models/recommendation.dart';
 import '../connection_service.dart';
+import '../online_action.dart';
 
 /// Roommate requests, chats and the roommate confirmation in Firestore.
 /// Owner: Arda (Package D).
@@ -18,6 +19,9 @@ import '../connection_service.dart';
 /// first, so two phones acting at the same moment (one accepts while the
 /// other cancels, both confirm) cannot leave it in a wrong state. The
 /// security rules allow exactly the same steps (see `firestore.rules`).
+///
+/// A transaction needs the server, so without a connection these actions
+/// stop after [timeLimit] with an [OfflineException].
 class FirebaseConnectionService implements ConnectionService {
   static const connectionsCollection = 'connections';
   static const usersCollection = 'users';
@@ -29,9 +33,15 @@ class FirebaseConnectionService implements ConnectionService {
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
 
-  FirebaseConnectionService({FirebaseFirestore? firestore, FirebaseAuth? auth})
-    : _db = firestore ?? FirebaseFirestore.instance,
-      _auth = auth ?? FirebaseAuth.instance;
+  /// How long an action waits for the server; shorter in tests.
+  final Duration timeLimit;
+
+  FirebaseConnectionService({
+    FirebaseFirestore? firestore,
+    FirebaseAuth? auth,
+    this.timeLimit = onlineTimeLimit,
+  }) : _db = firestore ?? FirebaseFirestore.instance,
+       _auth = auth ?? FirebaseAuth.instance;
 
   CollectionReference<Map<String, dynamic>> get _connections =>
       _db.collection(connectionsCollection);
@@ -175,6 +185,18 @@ class FirebaseConnectionService implements ConnectionService {
         'must be another student',
       );
     }
+    return runOnline(
+      () => _sendRequest(me, otherUid, other, score),
+      limit: timeLimit,
+    );
+  }
+
+  Future<Connection> _sendRequest(
+    String me,
+    String otherUid,
+    OtherSummary other,
+    int? score,
+  ) async {
     final mine = await _mySummary(me);
     final ref = _connections.doc(Connection.idFor(me, otherUid));
 
@@ -262,7 +284,7 @@ class FirebaseConnectionService implements ConnectionService {
   Future<Connection> confirmRoommate(String connectionId) async {
     final me = _uid;
     final ref = _connections.doc(connectionId);
-    return _db.runTransaction((transaction) async {
+    return _transact((transaction) async {
       final c = _memberOf(ref.id, (await transaction.get(ref)).data(), me);
       if (!c.isAccepted) {
         throw StateError('Only accepted connections can be confirmed.');
@@ -332,11 +354,15 @@ class FirebaseConnectionService implements ConnectionService {
   ) async {
     final me = _uid;
     final ref = _connections.doc(connectionId);
-    await _db.runTransaction((transaction) async {
+    await _transact((transaction) async {
       final c = _memberOf(ref.id, (await transaction.get(ref)).data(), me);
       transaction.update(ref, change(c, me));
     });
   }
+
+  /// A transaction that gives up after [timeLimit] without a connection.
+  Future<T> _transact<T>(Future<T> Function(Transaction) handler) =>
+      runOnline(() => _db.runTransaction(handler), limit: timeLimit);
 
   /// The public part of my profile, copied into the request so both
   /// students' lists load without reading profiles.
