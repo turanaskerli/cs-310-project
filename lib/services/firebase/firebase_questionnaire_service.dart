@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:collection/collection.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 
@@ -17,6 +18,8 @@ import '../questionnaire_service.dart';
 /// The questions come from the bundled question bank, which stays the source
 /// of truth until the `questions` collection is seeded.
 class FirebaseQuestionnaireService implements QuestionnaireService {
+  static const _syncLimit = Duration(seconds: 3);
+  static const _cache = GetOptions(source: Source.cache);
   static const answersCollection = 'answers';
   static const usersCollection = 'users';
 
@@ -53,7 +56,11 @@ class FirebaseQuestionnaireService implements QuestionnaireService {
 
   @override
   Future<AnswerSet?> getMyAnswers() async {
-    final snapshot = await _answersDoc.get();
+    final doc = _answersDoc;
+    final snapshot = await doc.get().timeout(
+      _syncLimit,
+      onTimeout: () => doc.get(_cache),
+    );
     final data = snapshot.data();
     return data == null ? null : AnswerSet.fromMap(data);
   }
@@ -65,12 +72,11 @@ class FirebaseQuestionnaireService implements QuestionnaireService {
   }) {
     // A merge keeps answers saved earlier, including those of other pages,
     // and keeps the dealbreakers when they are not passed.
-    return _answersDoc.set({
+    return _save(_answersDoc, {
       'answers': answers,
       if (dealbreakers != null) 'dealbreakers': _withoutNone(dealbreakers),
       'isDraft': true,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    }, draft: true);
   }
 
   @override
@@ -84,12 +90,54 @@ class FirebaseQuestionnaireService implements QuestionnaireService {
       dealbreakers: _withoutNone(dealbreakers),
       isDraft: false,
     );
-    // No merge: the submitted answers replace the draft completely.
-    await _db.collection(answersCollection).doc(uid).set({
-      ...submitted.toMap(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    // Only mark a profile complete after confirming the answers on the
+    // server or in this student's local cache.
+    await _save(
+      _db.collection(answersCollection).doc(uid),
+      submitted.toMap(),
+      draft: false,
+    );
+    if (_uid != uid) throw StateError('The signed-in student changed.');
+    await _markDone(uid).timeout(_syncLimit, onTimeout: () {});
+  }
 
+  Future<void> _save(
+    DocumentReference<Map<String, dynamic>> doc,
+    Map<String, dynamic> fields, {
+    required bool draft,
+  }) async {
+    final write = doc.set({
+      ...fields,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: draft));
+
+    // A timeout does not cancel Firestore's queued write. Only accept a
+    // local save if the cache actually contains the requested changes.
+    await write.timeout(
+      _syncLimit,
+      onTimeout: () async {
+        final cached = (await doc.get(_cache)).data();
+        final stored = cached?['answers'] as Map?;
+        final answers = fields['answers'] as Map;
+        if (cached == null ||
+            stored == null ||
+            cached['isDraft'] != draft ||
+            (!draft && stored.length != answers.length) ||
+            !answers.entries.every(
+              (e) => stored.containsKey(e.key) && stored[e.key] == e.value,
+            ) ||
+            (fields.containsKey('dealbreakers') &&
+                !const DeepCollectionEquality().equals(
+                  fields['dealbreakers'],
+                  cached['dealbreakers'],
+                ))) {
+          throw StateError('Could not verify the saved questionnaire.');
+        }
+      },
+    );
+  }
+
+  Future<void> _markDone(String uid) async {
     // Lets the app skip the questionnaire next time. Only an existing profile
     // is updated, so this never creates a half-empty users document.
     try {
