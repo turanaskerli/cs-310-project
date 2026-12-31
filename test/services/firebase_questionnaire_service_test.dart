@@ -3,6 +3,7 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/services/firebase/firebase_questionnaire_service.dart';
 
+import '../helpers/offline_firestore.dart';
 import '../helpers/test_data.dart';
 
 void main() {
@@ -112,4 +113,39 @@ void main() {
     expect(signedOut.getMyAnswers, throwsStateError);
     expect(() => signedOut.saveDraft({'sleep_1': 1}), throwsStateError);
   });
+
+  for (final draft in [true, false]) {
+    testWidgets(
+      'offline ${draft ? "draft" : "submission"} finishes before reconnect',
+      (tester) async {
+        await db.collection('users').doc(uid).set({'fullName': 'Ada'});
+        final offline = OfflineFirestore(db, 'answers');
+        addTearDown(offline.reconnect.complete);
+        final questionnaire = FirebaseQuestionnaireService(
+          firestore: offline,
+          auth: MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid)),
+        );
+        final answers = {'sleep_1': 2};
+        final write = draft
+            ? questionnaire.saveDraft(answers)
+            : questionnaire.saveAnswers(answers, []);
+        var finished = false;
+        write.then((_) => finished = true);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 6));
+        expect(finished, isTrue);
+        expect(offline.pending, isTrue);
+        final saved = await service.getMyAnswers();
+        expect(saved!.answers, answers);
+        expect(saved.isDraft, draft);
+        if (!draft) {
+          expect(
+            (await db.collection('users').doc(uid).get())
+                .data()!['questionnaireDone'],
+            isTrue,
+          );
+        }
+      },
+    );
+  }
 }

@@ -7,6 +7,7 @@ import 'package:roommate_finder/models/match_profile.dart';
 import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/services/firebase/firebase_match_service.dart';
 
+import '../helpers/offline_firestore.dart';
 import '../helpers/test_data.dart';
 
 void main() {
@@ -298,5 +299,31 @@ void main() {
     service.watchRecommendations().listen((_) {}, onError: error.complete);
 
     expect(await error.future, isA<StateError>());
+  });
+
+  test('cached matches appear while publishing traits is pending', () async {
+    await saveProfile();
+    await submitAnswers();
+    await addStudent('ali', traitsDoc('ali'));
+    final offline = OfflineFirestore(db, 'traits');
+    addTearDown(() {
+      if (!offline.reconnect.isCompleted) offline.reconnect.complete();
+    });
+    final matches = FirebaseMatchService(
+      firestore: offline,
+      auth: MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid)),
+      bundle: FileAssetBundle(),
+    );
+    addTearDown(matches.dispose);
+    final lists = StreamIterator(matches.watchRecommendations());
+    addTearDown(lists.cancel);
+    expect(await lists.moveNext().timeout(const Duration(seconds: 2)), isTrue);
+    expect(offline.pending, isTrue);
+    expect(lists.current.single.otherUid, 'ali');
+
+    offline.reconnect.complete();
+    await addStudent('veli', traitsDoc('veli'));
+    expect(await lists.moveNext().timeout(const Duration(seconds: 2)), isTrue);
+    expect(lists.current.map((r) => r.otherUid), ['ali', 'veli']);
   });
 }
