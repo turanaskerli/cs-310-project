@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/connection.dart';
 import '../../providers/connections_provider.dart';
 import '../../services/connection_service.dart';
+import '../../services/online_action.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
@@ -51,7 +52,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
   String _nameOf(Connection c) => c.otherSummary(_connections.currentUid).name;
 
   /// Runs [action] (the provider takes the card off the list at once and
-  /// puts it back if it fails), then shows [done] or [failed].
+  /// puts it back if it fails), then shows [done], or [failed]
+  /// and what to do about it.
   Future<void> _answer(
     Connection c,
     Future<void> Function(Connection c) action, {
@@ -61,8 +63,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
     try {
       await action(c);
       _showMessage(done);
-    } catch (_) {
-      _showMessage(failed);
+    } catch (e) {
+      _showMessage(failureMessage(failed, e));
     }
   }
 
@@ -70,21 +72,21 @@ class _RequestsScreenState extends State<RequestsScreen> {
     c,
     _connections.accept,
     done: 'You and ${_nameOf(c)} are connected. Say hi in Chats!',
-    failed: 'Could not accept the request. Try again.',
+    failed: 'Could not accept the request.',
   );
 
   void _decline(Connection c) => _answer(
     c,
     _connections.decline,
     done: 'Request from ${_nameOf(c)} declined',
-    failed: 'Could not decline the request. Try again.',
+    failed: 'Could not decline the request.',
   );
 
   void _cancel(Connection c) => _answer(
     c,
     _connections.cancel,
     done: 'Request to ${_nameOf(c)} cancelled',
-    failed: 'Could not cancel the request. Try again.',
+    failed: 'Could not cancel the request.',
   );
 
   Future<bool> _confirmDecline(Connection c) => _confirm(

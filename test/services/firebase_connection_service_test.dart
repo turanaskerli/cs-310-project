@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -5,6 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:roommate_finder/models/connection.dart';
 import 'package:roommate_finder/models/recommendation.dart';
 import 'package:roommate_finder/services/firebase/firebase_connection_service.dart';
+import 'package:roommate_finder/services/online_action.dart';
+
+/// Transactions never finish, as on a phone without a connection.
+class _OfflineFirestore extends FakeFirebaseFirestore {
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) => Completer<T>().future;
+}
 
 void main() {
   // "aaa" < "zzz", so their connection id is "aaa_zzz".
@@ -518,6 +531,28 @@ void main() {
       signedOut.sendRequest(otherUid: other, other: otherSummary),
       throwsStateError,
     );
+  });
+
+  test('offline, every action stops with an OfflineException', () async {
+    db = _OfflineFirestore();
+    await seed(other, me);
+    final offline = FirebaseConnectionService(
+      firestore: db,
+      auth: MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: me)),
+      timeLimit: const Duration(milliseconds: 20),
+    );
+    final throwsOffline = throwsA(isA<OfflineException>());
+
+    await expectLater(
+      offline.sendRequest(otherUid: third, other: otherSummary),
+      throwsOffline,
+    );
+    await expectLater(offline.accept('aaa_zzz'), throwsOffline);
+    await expectLater(offline.decline('aaa_zzz'), throwsOffline);
+    await expectLater(offline.cancel('aaa_zzz'), throwsOffline);
+    await expectLater(offline.end('aaa_zzz'), throwsOffline);
+    await expectLater(offline.confirmRoommate('aaa_zzz'), throwsOffline);
+    expect((await data('aaa_zzz'))['status'], 'pending');
   });
 
   test('nameFromEmail', () {
