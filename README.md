@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏠 Roommate Finder
+# 🏠 SuMate
 
 **Find a roommate you'll actually get along with, before dorm applications open.**
 
@@ -19,7 +19,7 @@ CS 310 Mobile Application Development · Sabancı University · **Group 42**
 
 At Sabancı University, as at many universities in Turkey and Europe, students who apply for the dorms without a roommate are paired **at random**. New students usually don't know anyone on campus yet, so they end up living with a stranger. Differences in sleep schedule, cleanliness, noise, guests and personal boundaries are one of the most common sources of stress in the first year.
 
-The dorm application already lets two students request each other as roommates using their **student IDs**. **Roommate Finder** helps students make good use of that option: it matches them by compatibility, gives them time to get to know each other, and lets them apply for the dorm together.
+The dorm application already lets two students request each other as roommates using their **student IDs**. **SuMate** (first proposed as Roommate Finder) helps students make good use of that option: it matches them by compatibility, gives them time to get to know each other, and lets them apply for the dorm together.
 
 **Intended users:** Sabancı students planning to live in the dorms, especially first-year and exchange students who don't yet know anyone on campus.
 
@@ -75,7 +75,7 @@ We dropped **Hide profile once a roommate is found** so that every profile stays
 | State management | Provider |
 | Local settings | Shared Preferences (whether Welcome was already shown) |
 | Authentication | Firebase Authentication |
-| Database | Cloud Firestore |
+| Database | Cloud Firestore, with its built-in cache on the phone for offline use |
 | Profile photos | Saved in the Firestore profile as a small JPEG (480 px, at most 300 KB) |
 | Server logic | Security rules on the free Spark plan; no Cloud Functions |
 
@@ -104,10 +104,10 @@ lib/
 │                #   Connection, Message, Report, BlockedStudent
 ├── services/
 │   ├── firebase/   # The Firebase services the app uses (auth, users, questionnaire,
-│   │               #   matches, connections, chat, reports)
+│   │               #   matches, connections, chat, reports, network)
 │   ├── matching/   # The matching engine: filters, scores and reasons
 │   └── mock/       # Mock services for the widget tests
-├── providers/   # App state: Auth, User, Questionnaire, Matches, Connections
+├── providers/   # App state: Auth, User, Questionnaire, Matches, Connections, Network
 ├── screens/     # auth, onboarding, questionnaire, matches, requests, chat, profile, settings
 ├── widgets/     # Reusable UI components
 └── utils/       # Theme, routes, validators
@@ -118,6 +118,22 @@ seed/            # Script that adds 50 demo students for the matching
 firestore.rules  # Firestore security rules
 storage.rules    # Storage rules, for if photos ever move to Cloud Storage
 ```
+
+## 📴 Saved data and offline use
+
+| What | Where it is kept |
+|---|---|
+| Profiles, answers, matches, requests, chats, reports and blocks | Cloud Firestore; what was already loaded is also in Firestore's cache on the phone |
+| The signed-in session | Firebase Authentication, so the student stays signed in |
+| Whether Welcome was already shown | Shared Preferences |
+
+The app never saves passwords on the phone.
+
+- **Offline banner:** when the app cannot reach Firestore, a bar above every signed-in screen says that saved data may be out of date. It disappears when the connection is back, and the lists refresh by themselves because they are live Firestore listeners.
+- **Requests and roommate confirmation** need the server. Without a connection they tell the student to check it, after 10 seconds at most.
+- **Chat messages** written offline are kept on the phone and sent when the connection is back.
+
+To try it, sign in, open Requests and Chats, then turn on airplane mode.
 
 ## 🔒 Privacy
 
@@ -221,7 +237,7 @@ If the emulators cannot find Java, point `JAVA_HOME` at Android Studio's bundled
 - **Edit:** Profile → **Edit profile** (including **Remove photo**) or **Edit answers**.
 - **Log out / delete account:** Profile → Settings. After logging out, Back cannot return to the signed-in screens.
 
-Demo students added with `seed/` appear in Matches, but nobody signs in as them, so they never answer requests. The test account for graders is in the Step 3 PDF, not in this repository.
+Demo students added with `seed/` appear in Matches, but nobody signs in as them, so they never answer requests. The test account for graders is in the submission PDF, not in this repository.
 
 ### Troubleshooting
 
@@ -230,6 +246,11 @@ Demo students added with `seed/` appear in Matches, but nobody signs in as them,
 - **Build fails with "NDK … not found":** install NDK **28.2.13676358** as described under Requirements, then press ▶ again.
 - **"Email sign-in is not turned on for this app yet":** enable **Email/Password** in the Firebase console under Authentication → Sign-in method.
 - **Android license errors:** run `flutter doctor --android-licenses` and accept them.
+
+## 🐞 Known issues
+
+- Matches stays on its loading view when the app is closed and reopened without a connection; Requests and Chats show their saved lists.
+- Saving the questionnaire or the profile without a connection can keep loading, although Firestore sends the change later.
 
 ## 👥 Team
 
@@ -242,7 +263,7 @@ Demo students added with `seed/` appear in Matches, but nobody signs in as them,
 
 ## 📌 Project status
 
-✅ **Step 3: Data integration and core functionality** (due 18 December 2026). All seven core features run on Firebase: sign-up and email verification, profiles and photos, questionnaire answers, matches, requests, real-time chat and roommate confirmation, plus reports, blocks and account deletion. `lib/services/app_services.dart` switches every service to its Firebase version when the app starts; the mock services are only used by the tests.
+🚧 **Step 5: Persistence, testing and final build** (due 4 January 2027). All seven core features run on Firebase: sign-up and email verification, profiles and photos, questionnaire answers, matches, requests, real-time chat and roommate confirmation, plus reports, blocks and account deletion. `lib/services/app_services.dart` switches every service to its Firebase version when the app starts; the mock services are only used by the tests.
 
 ---
 

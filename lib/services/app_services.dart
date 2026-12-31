@@ -5,6 +5,7 @@ import 'firebase/firebase_auth_service.dart';
 import 'firebase/firebase_chat_service.dart';
 import 'firebase/firebase_connection_service.dart';
 import 'firebase/firebase_match_service.dart';
+import 'firebase/firebase_network_service.dart';
 import 'firebase/firebase_questionnaire_service.dart';
 import 'firebase/firebase_report_service.dart';
 import 'firebase/firebase_user_service.dart';
@@ -13,9 +14,11 @@ import 'mock/mock_auth_service.dart';
 import 'mock/mock_chat_service.dart';
 import 'mock/mock_connection_service.dart';
 import 'mock/mock_match_service.dart';
+import 'mock/mock_network_service.dart';
 import 'mock/mock_questionnaire_service.dart';
 import 'mock/mock_report_service.dart';
 import 'mock/mock_user_service.dart';
+import 'network_service.dart';
 import 'questionnaire_service.dart';
 import 'report_service.dart';
 import 'user_service.dart';
@@ -33,6 +36,7 @@ class AppServices {
   static QuestionnaireService questionnaire = MockQuestionnaireService();
   static MatchService matches = MockMatchService();
   static ReportService reports = MockReportService();
+  static NetworkService network = MockNetworkService();
 
   /// The mock chat updates the mock connections' last message and unread
   /// count, so both mocks share one instance.
@@ -55,6 +59,7 @@ class AppServices {
     // Firestore without a mock fallback.
     connections = FirebaseConnectionService();
     chat = FirebaseChatService();
+    network = FirebaseNetworkService();
 
     // Answers, matches, reports and blocks belong to a signed-in student.
     // The sign-in check keeps every screen that uses them behind a sign-in,

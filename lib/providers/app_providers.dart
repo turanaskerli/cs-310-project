@@ -6,6 +6,7 @@ import '../services/settings_service.dart';
 import 'auth_provider.dart';
 import 'connections_provider.dart';
 import 'matches_provider.dart';
+import 'network_provider.dart';
 import 'questionnaire_provider.dart';
 import 'user_provider.dart';
 
@@ -33,6 +34,11 @@ class AppProviders extends StatelessWidget {
         Provider<SettingsService>.value(value: settings),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => AuthProvider(AppServices.auth),
+        ),
+        // The offline banner (Package D). Follows the signed-in student.
+        ChangeNotifierProvider<NetworkProvider>(
+          create: (context) =>
+              NetworkProvider(auth: context.read<AuthProvider>()),
         ),
         // The student's own profile (Package A). Follows the signed-in
         // student, so it comes after AuthProvider.
