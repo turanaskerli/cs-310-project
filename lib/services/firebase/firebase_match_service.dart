@@ -185,8 +185,15 @@ class FirebaseMatchService implements MatchService {
         if (version != answersVersion || controller.isClosed) return;
         me = profile;
         if (profile != null) {
-          await _publish(profile);
-          if (version != answersVersion || controller.isClosed) return;
+          // Firestore queues writes offline. Keep listening to cached candidates
+          // while the server acknowledgement is pending.
+          unawaited(
+            _publish(profile).catchError((Object error, StackTrace stack) {
+              if (version == answersVersion && _auth.currentUser?.uid == uid) {
+                fail(error, stack);
+              }
+            }),
+          );
           watchOthers(profile.sex);
         }
         meReady = true;
