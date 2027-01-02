@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏠 SuMate
+#  SuMate
 
 **Find a roommate you'll actually get along with, before dorm applications open.**
 
@@ -15,7 +15,7 @@ CS 310 Mobile Application Development · Sabancı University · **Group 42**
 
 ---
 
-## 📖 About the project
+##  About the project
 
 At Sabancı University, as at many universities in Turkey and Europe, students who apply for the dorms without a roommate are paired **at random**. New students usually don't know anyone on campus yet, so they end up living with a stranger. Differences in sleep schedule, cleanliness, noise, guests and personal boundaries are one of the most common sources of stress in the first year.
 
@@ -23,7 +23,7 @@ The dorm application already lets two students request each other as roommates u
 
 **Intended users:** Sabancı students planning to live in the dorms, especially first-year and exchange students who don't yet know anyone on campus.
 
-## ⚙️ How it works
+##  How it works
 
 ```mermaid
 flowchart LR
@@ -41,33 +41,33 @@ flowchart LR
 4. **Send a request.** If the other student accepts, a chat opens so you can get to know each other.
 5. **Confirm.** When both students confirm, each sees the other's student ID for the dorm application.
 
-> 💡 **Honest answers by design.** The questionnaire asks about concrete behavior (*"How long do dishes usually sit before you wash them?"*) instead of self-ratings. The app matches similar people rather than judging them, so an untrue answer only leads to a worse match for the user.
+>  **Honest answers by design.** The questionnaire asks about concrete behavior (*"How long do dishes usually sit before you wash them?"*) instead of self-ratings. The app matches similar people rather than judging them, so an untrue answer only leads to a worse match for the user.
 
-## ✨ Features
+##  Features
 
 ### Core features
 
-- [x] 🔐 **Verified sign-up:** only `@sabanciuniv.edu` emails, with email verification
-- [x] 👤 **Student profile:** name, photo, program, year, sex and a short bio
-- [x] 📝 **Compatibility questionnaire:** grouped sections plus dealbreakers
-- [x] 🎯 **Matching:** ranked list with a % score and the main reasons for each match
-- [x] 🤝 **Roommate requests:** send, accept or decline; contact details stay hidden until both accept
-- [x] 💬 **In-app chat:** real-time messaging between matched students
-- [x] ✅ **Roommate confirmation:** student IDs revealed only after both confirm
+- [x]  **Verified sign-up:** only `@sabanciuniv.edu` emails, with email verification
+- [x]  **Student profile:** name, photo, program, year, sex and a short bio
+- [x]  **Compatibility questionnaire:** grouped sections plus dealbreakers
+- [x]  **Matching:** ranked list with a % score and the main reasons for each match
+- [x]  **Roommate requests:** send, accept or decline; contact details stay hidden until both accept
+- [x]  **In-app chat:** real-time messaging between matched students
+- [x]  **Roommate confirmation:** student IDs revealed only after both confirm
 
 ### Optional features (if time allows)
 
-- [ ] 🔔 Push notifications for new requests and messages
-- [x] 🚫 Block and report users
-- [x] ✏️ Edit questionnaire answers later
-- [ ] 🧩 Detect contradictory answers
-- [ ] 🔍 Filters on the match list
-- [ ] ⏰ Reminder before the dorm application deadline
-- [ ] 🌙 Dark mode
+- [ ]  Push notifications for new requests and messages
+- [x]  Block and report users
+- [x]  Edit questionnaire answers later
+- [ ]  Detect contradictory answers
+- [ ]  Filters on the match list
+- [ ]  Reminder before the dorm application deadline
+- [ ]  Dark mode
 
 We dropped **Hide profile once a roommate is found** so that every profile stays visible and matching always has students to score.
 
-## 🛠️ Tech stack
+##  Tech stack
 
 | Layer | Technology |
 |---|---|
@@ -81,7 +81,7 @@ We dropped **Hide profile once a roommate is found** so that every profile stays
 
 No external API is needed: the matching algorithm is our own code.
 
-## 🏗️ Architecture
+##  Architecture
 
 ```mermaid
 flowchart TB
@@ -119,7 +119,7 @@ firestore.rules  # Firestore security rules
 storage.rules    # Storage rules, for if photos ever move to Cloud Storage
 ```
 
-## 📴 Saved data and offline use
+##  Saved data and offline use
 
 | What | Where it is kept |
 |---|---|
@@ -135,14 +135,14 @@ The app never saves passwords on the phone.
 
 To try it, sign in, open Requests and Chats, then turn on airplane mode.
 
-## 🔒 Privacy
+##  Privacy
 
 - Only verified university students can use the app.
 - Student IDs and contact details are shown **only** after both students confirm each other.
 - No questions about sensitive topics such as religion or health (in line with KVKK).
 - Users can edit their profile and answers, remove their photo, block or report other students, end a chat, or delete their account at any time.
 
-## 🚀 Getting started
+##  Getting started
 
 ### Requirements
 
@@ -247,12 +247,12 @@ Demo students added with `seed/` appear in Matches, but nobody signs in as them,
 - **"Email sign-in is not turned on for this app yet":** enable **Email/Password** in the Firebase console under Authentication → Sign-in method.
 - **Android license errors:** run `flutter doctor --android-licenses` and accept them.
 
-## 🐞 Known issues
+##  Known issues
 
 - Matches stays on its loading view when the app is closed and reopened without a connection; Requests and Chats show their saved lists.
 - Saving the questionnaire or the profile without a connection can keep loading, although Firestore sends the change later.
 
-## 👥 Team
+##  Team
 
 | Member | Student ID | Responsibility |
 |---|---|---|
@@ -261,9 +261,9 @@ Demo students added with `seed/` appear in Matches, but nobody signs in as them,
 | **Bassam Khoja** | 36035 | Backend: sign-up, profiles and security |
 | **Mustafa Arda Terzi** | 35266 | Backend: roommate requests, chat and notifications |
 
-## 📌 Project status
+##  Project status
 
-🚧 **Step 5: Persistence, testing and final build** (due 4 January 2027). All seven core features run on Firebase: sign-up and email verification, profiles and photos, questionnaire answers, matches, requests, real-time chat and roommate confirmation, plus reports, blocks and account deletion. `lib/services/app_services.dart` switches every service to its Firebase version when the app starts; the mock services are only used by the tests.
+ **Step 5: Persistence, testing and final build** (due 4 January 2027). All seven core features run on Firebase: sign-up and email verification, profiles and photos, questionnaire answers, matches, requests, real-time chat and roommate confirmation, plus reports, blocks and account deletion. `lib/services/app_services.dart` switches every service to its Firebase version when the app starts; the mock services are only used by the tests.
 
 ---
 
